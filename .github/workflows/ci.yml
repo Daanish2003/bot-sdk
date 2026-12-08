@@ -218,16 +218,16 @@ jobs:
             writeFileSync('${{ runner.temp }}/web.env', file(serverEnv));
           "
 
-      - name: Start the server on 3100
+      - name: Start the server on 3111
         run: docker run -d --name web-e2e --network host --env-file "${{ runner.temp }}/web.env" ai-chat-web:ci
 
       - name: Wait for the server
         run: |
           for _ in $(seq 1 90); do
-            curl -fsS -o /dev/null "http://localhost:3100/login" && break
+            curl -fsS -o /dev/null "http://localhost:3111/login" && break
             sleep 2
           done
-          curl -fsS -o /dev/null "http://localhost:3100/login"
+          curl -fsS -o /dev/null "http://localhost:3111/login"
 
       - name: Install Chromium for Playwright
         run: pnpm -F web exec playwright install --with-deps chromium

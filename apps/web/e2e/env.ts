@@ -2,9 +2,9 @@ import { fakeImageModel, fakeModel } from "./support/fake-ollama.ts";
 
 /** Where the end-to-end run's server and fake Ollama live. */
 
-export const port = 3100;
+export const port = 3111;
 export const baseURL = `http://localhost:${port}`;
-export const fakeOllamaPort = 11534;
+export const fakeOllamaPort = 11535;
 export const fakeOllamaHost = `http://localhost:${fakeOllamaPort}`;
 
 /**

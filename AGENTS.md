@@ -96,6 +96,28 @@ Idea → grill → spec → tickets → per ticket, fresh session: implement (te
 - Domain language: `CONTEXT.md`. Decisions: `docs/adr/` (read the ones touching your area; don't silently contradict one).
 - `pnpm` only; never npm, npx, yarn or bun.
 
+## Agent compatibility
+
+- Shared project instructions live in `AGENTS.md`; `CLAUDE.md` imports them for Claude Code.
+- Codex reads repo skills from `.agents/skills/`; Claude Code uses `.claude/skills/`. For Codex, invoke a skill with `$name` (for example `$workflow` or `$pr`); `/name` examples in workflow docs use Claude's syntax. Start a fresh Codex thread between tickets.
+- Manual-only skills (`workflow`, `pr`, `ship-spec`, `scout-architecture`, `teach`) require an explicit user request. Codex records this in each skill's `agents/openai.yaml`. Read an available skill's instructions directly when no Skill tool exists; check the session's skill list before recommending plugin skills.
+- Codex project MCP configuration and lifecycle hooks live in `.codex/`. Read `docs/agents/codex.md` when setting up Codex or changing its hooks.
+- Preserve the same edit rules in either agent: generate `pnpm-lock.yaml` with pnpm; leave secret `.env` files to the user (`.env.schema` and `.env.example` are editable). Shell edits can bypass file hooks. Before finishing code changes, run `pnpm check-types` and lint changed files.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in this repo's GitHub Issues, through the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.

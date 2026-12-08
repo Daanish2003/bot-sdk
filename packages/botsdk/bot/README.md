@@ -276,8 +276,8 @@ curl -fsSL --remote-name-all "https://raw.githubusercontent.com/e2b-dev/runtime/
 
 Sort out three things before the first `up` (found on 2026-11-01 on Omarchy, which is Arch-based, with kernel 7.2, Docker 29 and Compose 5.6):
 
-- **Ports.** Embed hardcodes 5432, 6379 and 9000, the defaults of this repo's `docker-compose.yml`. Move this repo's services: set `POSTGRES_PORT=5433`, `REDIS_PORT=6380` and `RUSTFS_PORT=9002` in the root `.env`, use those ports in `apps/web/.env`, and set `TEST_DATABASE_URL=postgresql://postgres:password@localhost:5433/ai-chat_test` when running the tests.
-- **The dashboard.** Embed's dashboard takes 3001, `apps/web`'s port. Move it with a `compose.override.yaml` beside Embed's files, which Compose loads by itself:
+- **Ports.** Embed hardcodes 5432, 6379 and 9000. This repo defaults to separate ports: Postgres on 5433, Redis on 6380 and RustFS on 9002. Use these ports in `apps/web/.env` too; the test database defaults to port 5433. Root `.env` overrides (`POSTGRES_PORT`, `REDIS_PORT`, `RUSTFS_PORT`) must match the app and test URLs.
+- **The dashboard.** Embed's dashboard takes 3001; this repo's web app uses 3011. If another repo needs 3001, move the dashboard with a `compose.override.yaml` beside Embed's files, which Compose loads by itself:
 
   ```yaml
   services:
