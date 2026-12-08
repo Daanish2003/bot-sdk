@@ -4,6 +4,7 @@ import { z } from "zod";
 import { bot, botHelper, botReview, botTrigger, job } from "../../storage";
 import type { BotSdkContext, Transaction } from "../../plugin";
 import {
+  checkpointExternalWrite,
   defineCoreJob,
   type JobContext,
   type CoreJobServices,
@@ -198,19 +199,8 @@ async function runStoredCall(
     const shell = call.tool === shellToolName ? shellCall(deps, call, connections.signal) : null;
     const run = shell?.run ?? (await featureCall(deps, ctx, call, connections.signal));
     if (typeof run !== "function") return run;
-    let startedHere = false;
-    await ctx.step(
-      startActivity,
-      async () => {
-        startedHere = true;
-        return null;
-      },
-      { yields: false },
-    );
-    // No transaction: the call runs on the Computer or a Connection, not in the database.
-    const result = await ctx.step(callActivity, async () => {
-      if (!startedHere) return { error: interruptedApprovedCallError };
-      return run();
+    const result = await checkpointExternalWrite(ctx, callActivity, startActivity, run, {
+      error: interruptedApprovedCallError,
     });
     // Once its result is saved, a rebuild it told the Bot of is recorded as told; a crash before
     // then tells it again rather than never.

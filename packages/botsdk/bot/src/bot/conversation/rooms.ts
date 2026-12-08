@@ -249,6 +249,37 @@ export async function findRoom(
   return room;
 }
 
+/** The ordered Room membership and Bot settings needed to route a Message. */
+export async function roomDeliveryMembers(
+  db: Database | Transaction,
+  userId: string,
+  conversationId: string,
+) {
+  const members = await db
+    .select({
+      botId: bot.id,
+      name: bot.name,
+      model: bot.model,
+      pausedAt: bot.pausedAt,
+      lead: botRoomMember.lead,
+      oneToOne: bot.conversationId,
+    })
+    .from(botRoomMember)
+    .innerJoin(conversation, eq(conversation.id, botRoomMember.conversationId))
+    .innerJoin(bot, eq(bot.id, botRoomMember.botId))
+    .where(
+      and(
+        eq(conversation.id, conversationId),
+        eq(conversation.userId, userId),
+        eq(conversation.kind, botKind),
+        eq(bot.userId, userId),
+      ),
+    )
+    .orderBy(asc(botRoomMember.joinedAt), asc(botRoomMember.botId));
+  if (members.length === 0) throw rpcError("NOT_FOUND", "error.roomNotFound", "Room not found");
+  return members;
+}
+
 /**
  * Creates a Room named `name` with the user's Bots `botIds`, the first the lead, at `now`. Fewer
  * than two Bots, another user's Bot, or two Bots of the same name (a mention names one) is refused.

@@ -1,0 +1,20 @@
+model_auto_compact_token_limit = 200000
+model_auto_compact_token_limit_scope = "total"
+
+# Limit the tool output retained in model context for each result.
+tool_output_token_limit = 2000
+
+[mcp_servers.better-auth]
+url = "https://mcp.better-auth.com/mcp"
+
+[mcp_servers.better-t-stack]
+command = "pnpm"
+args = ["dlx", "create-better-t-stack@latest", "mcp"]
+
+[mcp_servers.context7]
+command = "pnpm"
+args = ["dlx", "@upstash/context7-mcp"]
+
+[mcp_servers.shadcn]
+command = "pnpm"
+args = ["dlx", "shadcn@latest", "mcp"]

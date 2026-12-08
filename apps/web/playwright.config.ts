@@ -10,6 +10,8 @@ import { baseURL, serverEnv } from "./e2e/env";
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
+  // Leave CPU and memory for the other repo running on the same machine.
+  workers: 2,
   // The tests that sign up or sign in through the form may wait out Better Auth's rate limit.
   // The shared scenarios seed their users instead.
   timeout: 90_000,

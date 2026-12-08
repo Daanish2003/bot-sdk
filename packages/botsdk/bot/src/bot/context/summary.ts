@@ -136,6 +136,7 @@ export async function botSummaries(
   db: Database,
   botId: string,
   conversationId: string,
+  range: { from?: Date; until?: Date } = {},
 ): Promise<BotSummary[]> {
   // Each Summary's kept Messages, picked as `writeSummary` picks them, in one query.
   const kept = db
@@ -173,7 +174,13 @@ export async function botSummaries(
     })
     .from(botSummary)
     .leftJoinLateral(kept, sql`true`)
-    .where(eq(botSummary.botId, botId))
+    .where(
+      and(
+        eq(botSummary.botId, botId),
+        range.from && gte(botSummary.createdAt, range.from),
+        range.until && lte(botSummary.createdAt, range.until),
+      ),
+    )
     .orderBy(asc(botSummary.createdAt), asc(botSummary.id), asc(kept.createdAt), asc(kept.id));
   const summaries = new Map<string, BotSummary>();
   for (const row of rows) {

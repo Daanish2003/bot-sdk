@@ -28,7 +28,6 @@ import {
   lockConversation,
   lockConversationsInOrder,
   lockTurnConversations,
-  oneToOnesOf,
   receive,
   runningTurnOf,
   startTurn,
@@ -53,7 +52,7 @@ import {
   hintChanged,
   recordBotChange,
   findBot,
-  findRoom,
+  roomDeliveryMembers,
   oneBotRoom,
   userTimeZone,
   textParts,
@@ -239,6 +238,15 @@ export async function sendToRoom(
   return posted.message!;
 }
 
+function recipientsOf(members: Awaited<ReturnType<typeof roomDeliveryMembers>>, text: string) {
+  if (members.length < 2) throw oneBotRoom();
+  const mentioned = text.includes("@") ? mentionedInMessage(text, members) : [];
+  const lead = members.find((member) => member.lead) ?? members[0]!;
+  if (mentioned.length === 0) return [lead];
+  const membersById = new Map(members.map((member) => [member.botId, member]));
+  return mentioned.map((botId) => membersById.get(botId)!);
+}
+
 /**
  * Saves a user Message in their Room and routes it as `sendToRoom` says, on `channel`: the web
  * composer's, or an email reply to a Room Message (`subject`, and the `files` already stored). Each
@@ -273,41 +281,22 @@ export async function postToRoom(
     stillValid?: (tx: Transaction) => Promise<boolean>;
   },
 ): Promise<{ outcome: "handed" | "seen" | "refused"; message?: BotMessage }> {
-  const room = await findRoom(deps.db, userId, conversationId);
-  if (room.members.length < 2) throw oneBotRoom();
-  // A Message with no @ mentions no one, so it skips the Markdown parse.
-  const mentioned = text.includes("@") ? mentionedInMessage(text, room.members) : [];
-  const lead = room.members.find((member) => member.lead) ?? room.members[0];
-  const botIds = mentioned.length > 0 ? mentioned : lead ? [lead.botId] : [];
-  // A paused Bot's Trigger is only kept as skipped, so its Model isn't asked for.
-  const paused = new Set(room.members.flatMap((member) => (member.pausedAt ? [member.botId] : [])));
+  const members = await roomDeliveryMembers(deps.db, userId, conversationId);
+  const recipients = recipientsOf(members, text);
   const targets = await Promise.all(
-    botIds.map(async (botId) => {
-      const found = await findBot(deps.db, userId, botId);
-      if (!found) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
-      if (paused.has(botId)) return { botId, call: undefined };
-      const call = await deps.models.resolveModelCall(userId, found.model);
-      if (!call) {
-        throw rpcError(
-          "BAD_REQUEST",
-          "error.modelNotAvailable",
-          `"${found.model}" is not an available Model`,
-          { model: found.model },
-        );
-      }
-      return { botId, call };
-    }),
+    recipients.map(async ({ botId, pausedAt, model }) => ({
+      botId,
+      pausedAt,
+      model,
+      call: pausedAt ? undefined : await deps.models.resolveModelCall(userId, model),
+    })),
   );
-  if (targets.length === 0) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
   const zone = timeZone ?? (await userTimeZone(deps.db, userId));
   const posted = await deps.db.transaction(async (tx) => {
     // The Room with its targets' 1:1 Conversations, in id order: an interrupted Turn's end writes both.
     await lockConversationsInOrder(tx, [
       conversationId,
-      ...(await oneToOnesOf(
-        tx,
-        targets.map((target) => target.botId),
-      )),
+      ...recipients.map(({ oneToOne }) => oneToOne),
     ]);
     if (stillValid && !(await stillValid(tx))) return { outcome: "refused" as const };
     // A repeat of an earlier send (#498) is checked before the Quota, as `sendToBot` checks it.
@@ -322,7 +311,37 @@ export async function postToRoom(
         .limit(1);
       if (seen) return { outcome: "seen" as const };
     }
-    for (const { call } of targets) {
+    const currentRecipients = recipientsOf(
+      await roomDeliveryMembers(tx, userId, conversationId),
+      text,
+    );
+    if (
+      currentRecipients.length !== recipients.length ||
+      currentRecipients.some(({ botId, pausedAt, model, oneToOne }, index) => {
+        const previous = recipients[index]!;
+        return (
+          botId !== previous.botId ||
+          Boolean(pausedAt) !== Boolean(previous.pausedAt) ||
+          model !== previous.model ||
+          oneToOne !== previous.oneToOne
+        );
+      })
+    ) {
+      throw rpcError(
+        "CONFLICT",
+        "error.roomRoutingChanged",
+        "Room recipients changed while sending",
+      );
+    }
+    for (const { model, pausedAt, call } of targets) {
+      if (!pausedAt && !call) {
+        throw rpcError(
+          "BAD_REQUEST",
+          "error.modelNotAvailable",
+          `"${model}" is not an available Model`,
+          { model },
+        );
+      }
       if (call && !(await call.meter.mayRun()).ok) {
         throw rpcError("PAYMENT_REQUIRED", "error.quotaSpent", "You've used this window's Quota");
       }

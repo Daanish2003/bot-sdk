@@ -144,6 +144,33 @@ describe("the Bots sidebar", () => {
 });
 
 describe("the New Bot dialog", () => {
+  it("offers provider setup in the dialog when the user has no models", () => {
+    render(
+      providerFor(createElement(BotSidebar), {
+        fetch: () => new Promise<Response>(() => {}),
+        messages: {},
+        seed: (queryClient, client) => {
+          queryClient.setQueryData(client.orpc.models.list.queryKey(), {
+            models: [],
+            defaultModel: null,
+            imageModels: [],
+            defaultImageModel: null,
+            webSearchOnHost: false,
+          });
+          queryClient.setQueryData(client.orpc.models.credentials.mode.queryKey(), { byok: true });
+        },
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "New Bot" }));
+    expect(
+      screen.getByText("Add a model provider in Settings to create your first Bot."),
+    ).toBeTruthy();
+    expect(screen.getByText("Add a Provider…").closest("a")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Create" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
   it("creates a Bot with a name and the default Model, then opens it", async () => {
     const bodies: unknown[] = [];
     const navigate = vi.fn();

@@ -96,6 +96,11 @@ export const conversationIndexes = (table: IndexColumns<typeof conversationColum
 /** The indexes of `message`. */
 export const messageIndexes = (table: IndexColumns<typeof messageColumns>) => [
   index("message_conversation_id_parent_id_idx").on(table.conversationId, table.parentId),
+  index("message_conversation_id_created_at_id_idx").on(
+    table.conversationId,
+    table.createdAt.desc(),
+    table.id.desc(),
+  ),
 ];
 
 /** The core's schema module besides Conversation and Message: blobs and the change log. */

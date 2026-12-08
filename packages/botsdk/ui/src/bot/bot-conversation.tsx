@@ -6,12 +6,20 @@ import { isLiveHelper } from "@botsdk/client/bot/helper";
 import { isApproval } from "@botsdk/client/bot/rich-control";
 import type { BotTurnProvenance } from "@botsdk/client/bot/turn";
 import { SendIcon } from "lucide-react";
-import { type FormEvent, Fragment, type KeyboardEvent, type ReactNode, useState } from "react";
+import {
+  type FormEvent,
+  Fragment,
+  type KeyboardEvent,
+  type ReactNode,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import { useI18n } from "@botsdk/react/provider";
 import { serverErrorData, serverErrorText } from "@botsdk/react/rpc-error";
 import { useBotTurn } from "@botsdk/react/bot/bot-turn";
+import { ThreadAnnouncement } from "./thread-announcement";
 import { useBotAssignments } from "@botsdk/react/bot/assignments";
 import { useBotCheckIns } from "@botsdk/react/bot/check-ins";
 import { useDemonstrationActions } from "@botsdk/react/bot/demonstrations";
@@ -114,7 +122,15 @@ function BotConversationView({
   const RuleApproval = controls?.rule_approval ?? defaultRichControlRenderers.rule_approval;
   const i18n = useI18n();
   const { t } = i18n;
-  const [draft, setDraft] = useState("");
+  const [draft, updateDraft] = useState("");
+  const draftValue = useRef("");
+  const setDraft = (text: string) => {
+    draftValue.current = text;
+    updateDraft(text);
+  };
+  const [failedSends, setFailedSends] = useState<
+    { id: string; text: string; files: SentFile[]; missingFiles: boolean }[]
+  >([]);
   const uploads = useBotUploads();
   const [dragging, setDragging] = useState(false);
   const {
@@ -129,13 +145,28 @@ function BotConversationView({
     failedMessageId,
     send,
     stop,
+    older,
+    loadEarlier,
+    loadingEarlier,
   } = useBotTurn(botId, {
     // A refused send puts its text back in the composer and says why. Its files come back too,
     // except the ones no longer uploaded (swept, or taken by an earlier send): the user attaches
     // them again, as the refusal says.
     onRefusedSend: (text, refusal, files) => {
-      setDraft(text);
-      uploads.restore(files.filter((file) => !goneFiles(refusal, files).has(file.id)));
+      const gone = goneFiles(refusal, files);
+      const available = files.filter((file) => !gone.has(file.id));
+      if (!draftValue.current && !uploads.hasFiles()) {
+        setDraft(text);
+        uploads.restore(available);
+      } else {
+        const failed = {
+          id: crypto.randomUUID(),
+          text,
+          files: available,
+          missingFiles: gone.size > 0,
+        };
+        setFailedSends((current) => [...current, failed]);
+      }
       toast.error(serverErrorText(i18n, refusal));
     },
   });
@@ -197,7 +228,7 @@ function BotConversationView({
       toast.error(serverErrorText(i18n, refusal)),
     );
   const { tasks } = useBotTasks(botId, working);
-  const follow = useThreadFollow(
+  const { beforePrepend, ...follow } = useThreadFollow(
     botId,
     messages.filter((message) => message.role === "user").at(-1)?.id,
   );
@@ -452,6 +483,23 @@ function BotConversationView({
         {...follow}
         className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-[max(1rem,calc((100%-48rem)/2))] py-4 *:shrink-0"
       >
+        {older && (
+          <div data-load-history className="self-center">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={loadingEarlier}
+              onClick={() =>
+                void loadEarlier(beforePrepend).catch((error) =>
+                  toast.error(serverErrorText(i18n, error)),
+                )
+              }
+            >
+              {t(loadingEarlier ? "bots.loadingEarlier" : "bots.loadEarlier")}
+            </Button>
+          </div>
+        )}
         {messages.length === 0 && assignments.length === 0 && (
           <p className="m-auto text-sm text-muted-foreground">{t("bots.noMessages")}</p>
         )}
@@ -627,6 +675,38 @@ function BotConversationView({
           </div>
         )}
       </div>
+      {failedSends.length > 0 && (
+        <ul aria-label={t("bots.failedSends")} className="border-t px-4 py-2">
+          {failedSends.map((failed) => (
+            <li key={failed.id} className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-sm">
+                {failed.text ||
+                  failed.files.map((file) => file.name).join(", ") ||
+                  t("bots.reattachFiles")}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={
+                  paused || (failed.missingFiles && (Boolean(draft) || uploads.items.length > 0))
+                }
+                onClick={() => {
+                  setFailedSends((current) => current.filter(({ id }) => id !== failed.id));
+                  if (failed.missingFiles) {
+                    setDraft(failed.text);
+                    uploads.restore(failed.files);
+                  } else {
+                    void send(failed.text, failed.files);
+                  }
+                }}
+              >
+                {t(failed.missingFiles ? "bots.reattachFiles" : "bots.retrySend")}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ThreadAnnouncement messages={messages} />
       <DraftFileChips uploads={uploads} />
       {paused && <PausedBanner acting={botPause.acting} onResume={onResumeBot} />}
       <form

@@ -12,7 +12,13 @@
     "./server/memory-api": "./src/server/memory-api.ts",
     "./server/schema": "./src/server/schema.ts"
   },
+  "publishConfig": {
+    "access": "public",
+    "directory": "dist",
+    "linkDirectory": false
+  },
   "scripts": {
+    "prepack": "node ../../../scripts/package-botsdk.mjs",
     "check-types": "tsc --noEmit"
   },
   "dependencies": {

@@ -1,5 +1,5 @@
 import { ArrowLeftIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 
 import { useChatAdapter, useI18n } from "@botsdk/react/provider";
 import { BotSidebar } from "./bot-sidebar";
@@ -20,10 +20,21 @@ export function BotsApp({
 }) {
   const { Link } = useChatAdapter();
   const { t } = useI18n();
+  const mainId = useId();
   return (
     <div className="group/app flex min-h-0 flex-1 bg-background">
+      <a
+        href={`#${mainId}`}
+        className="sr-only z-50 focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:rounded-md focus:bg-background focus:p-3 focus:ring-2 max-md:group-has-[[data-bots-home]]/app:hidden"
+      >
+        {t("bots.skipToMain")}
+      </a>
       <BotSidebar accountMenu={accountMenu} />
-      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto max-md:group-has-[[data-bots-home]]/app:hidden">
+      <main
+        id={mainId}
+        tabIndex={-1}
+        className="flex min-w-0 flex-1 flex-col overflow-y-auto max-md:group-has-[[data-bots-home]]/app:hidden"
+      >
         <nav className="sticky top-0 z-10 border-b bg-background px-2 py-1 md:hidden group-has-[[data-has-back]]/app:hidden">
           <Link
             page={{ to: "bots" }}

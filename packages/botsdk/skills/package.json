@@ -11,7 +11,13 @@
     "./server/skills": "./src/server/skills.ts",
     "./server/skills-api": "./src/server/skills-api.ts"
   },
+  "publishConfig": {
+    "access": "public",
+    "directory": "dist",
+    "linkDirectory": false
+  },
   "scripts": {
+    "prepack": "node ../../../scripts/package-botsdk.mjs",
     "check-types": "tsc --noEmit"
   },
   "dependencies": {

@@ -1,4 +1,4 @@
-import type { Bot, ListedBot } from "@botsdk/client/bot/contract";
+import type { Bot, ListedBot, ThreadCursor } from "@botsdk/client/bot/contract";
 import type { Reactions } from "@botsdk/client/bot/reaction";
 import {
   type BotMessageParts,
@@ -470,6 +470,44 @@ export async function botMessages(
     )
     .orderBy(asc(message.createdAt), asc(message.id));
   return rows.map(toBotMessage);
+}
+
+/** A stable window even when multiple Messages have the same timestamp. */
+export async function botMessagePage(
+  db: Database,
+  conversationId: string,
+  page: { before?: ThreadCursor },
+) {
+  const limit = 50;
+  const { before } = page;
+  const rows = await db
+    .select({
+      id: message.id,
+      role: message.role,
+      parts: message.parts,
+      createdAt: message.createdAt,
+      authorBotId: message.authorBotId,
+    })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, conversationId),
+        before
+          ? sql`(${message.createdAt}, ${message.id}) < (
+              select ${message.createdAt}, ${message.id} from ${message}
+              where ${message.conversationId} = ${conversationId} and ${message.id} = ${before.id}
+            )`
+          : undefined,
+      ),
+    )
+    .orderBy(sql`${message.createdAt} desc nulls last`, sql`${message.id} desc nulls last`)
+    .limit(limit + 1);
+  const messages = rows.slice(0, limit).reverse().map(toBotMessage);
+  const first = messages[0];
+  return {
+    messages,
+    older: rows.length > limit && first ? { id: first.id, at: first.createdAt } : null,
+  };
 }
 
 /**

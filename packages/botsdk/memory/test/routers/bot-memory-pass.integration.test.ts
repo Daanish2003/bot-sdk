@@ -172,6 +172,17 @@ async function send(client: ReturnType<typeof chatRpc>, botId: string, text: str
 /** The pass jobs queued so far. */
 const passJobs = () => getTestDb().select().from(job).where(eq(job.name, passJob));
 
+/** Call after the relevant Turns end, when every pass they queued is visible. */
+async function waitForPasses() {
+  await expect
+    .poll(
+      async () =>
+        (await passJobs()).filter(({ status }) => status === "queued" || status === "running"),
+      { timeout: 10_000 },
+    )
+    .toEqual([]);
+}
+
 /** Waits until `count` pass jobs have ended, and returns them. */
 async function passesEnded(count = 1) {
   await expect
@@ -1574,10 +1585,9 @@ describe("a Turn a Bot took from another's hand-off in a Room", () => {
     if (start) await start(sdk.deps, ada, room.conversationId);
     else await sdk.client.rooms.send({ conversationId: room.conversationId, text: "@Ada go on" });
     await expect
-      .poll(async () => (await statuses(cleo)).length, poll)
-      .toBe(held === "Cleo" ? 2 : 1);
-    // Lets every pass queued by then run.
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
+      .poll(() => statuses(cleo), poll)
+      .toEqual(held === "Cleo" ? ["complete", "complete"] : ["complete"]);
+    await waitForPasses();
     const passTexts = sdk.fake.calls.filter((call) => !isTurnCall(call)).map(userTextOf);
     return { passTexts, ...sdk };
   }
@@ -1661,8 +1671,7 @@ describe("a Turn a Bot took from another's hand-off in a Room", () => {
     await whileBeaWaits?.(each);
     held.Bea.release();
     await expect.poll(() => statuses(cleo), poll).toEqual(["complete"]);
-    // Lets every pass queued by then run.
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await waitForPasses();
     return sdk.fake.calls.filter((call) => !isTurnCall(call)).map(userTextOf);
   }
 
@@ -1813,8 +1822,7 @@ describe("a Turn a Bot took from another's hand-off in a Room", () => {
         poll,
       )
       .toBe(ending === "taken" ? 2 : 1);
-    // Lets every pass queued by then run.
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await waitForPasses();
 
     return sdk.fake.calls
       .filter((call) => !isTurnCall(call))

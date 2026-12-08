@@ -37,7 +37,11 @@ const said = (id: string, role: BotMessage["role"], text: string): BotMessage =>
  * `messages` and the log's newest seq, `conversations.changes` with the log (or what `answer` overrides it
  * with), and `gets` counts the reads of the whole thread.
  */
-function fakeBotServer(messages: BotMessage[], turnStatus: BotTurnStatus | null = null) {
+function fakeBotServer(
+  messages: BotMessage[],
+  turnStatus: BotTurnStatus | null = null,
+  pageSize?: number,
+) {
   const log = changeLog();
   const state = { messages, turnStatus, gets: 0, answer: undefined as BotChanges | undefined };
   const router = {
@@ -47,15 +51,31 @@ function fakeBotServer(messages: BotMessage[], turnStatus: BotTurnStatus | null 
         .handler(({ input }) => state.answer ?? log.since(input.since)),
     },
     bots: {
-      get: os.handler(() => {
-        state.gets++;
-        return {
-          bot: { ...ada, turnStatus: state.turnStatus, userTurnStatus: state.turnStatus },
-          conversationId: "c1",
-          messages: [...state.messages],
-          lastSeq: log.last,
-        };
-      }),
+      get: os
+        .input(
+          z.object({
+            page: z
+              .object({ before: z.object({ at: z.date(), id: z.string() }).optional() })
+              .optional(),
+          }),
+        )
+        .handler(({ input }) => {
+          state.gets++;
+          const before = input.page?.before;
+          const end = before
+            ? state.messages.findIndex(({ id }) => id === before.id)
+            : state.messages.length;
+          const start = pageSize === undefined ? 0 : Math.max(0, end - pageSize);
+          const page = state.messages.slice(start, end);
+          const first = page[0];
+          return {
+            bot: { ...ada, turnStatus: state.turnStatus, userTurnStatus: state.turnStatus },
+            conversationId: "c1",
+            messages: page,
+            older: start && first ? { at: first.createdAt, id: first.id } : null,
+            lastSeq: log.last,
+          };
+        }),
     },
   };
   const handler = new RPCHandler(router);
@@ -85,6 +105,41 @@ const bubbles = (container: HTMLElement) =>
   );
 
 describe("the change log applied to the thread", () => {
+  it("updates older Messages without pulling unopened history into the live window", async () => {
+    const old = said("m0", "assistant", "older");
+    const server = fakeBotServer(
+      [old, said("m1", "user", "hi"), said("m2", "assistant", "new")],
+      null,
+      2,
+    );
+    const { container } = mount(server);
+    await screen.findByText("new");
+    const update = (text: string) => {
+      const edited = { ...old, text };
+      server.state.messages[0] = edited;
+      server.log.record("message", old.id, edited);
+    };
+    update("older, changed");
+    await hint();
+    expect(bubbles(container)).toEqual(["hi", "new"]);
+
+    await act(async () => screen.getByRole("button", { name: "Load earlier messages" }).click());
+    await screen.findByText("older, changed");
+    update("older, changed again");
+    await hint();
+    await screen.findByText("older, changed again");
+    // A turn update rereads the latest page without the older Message.
+    server.log.record("turn", "t1", {
+      id: "t1",
+      status: "running",
+      startedAt: createdAt,
+      endedAt: null,
+    });
+    await hint();
+    await waitFor(() => expect(server.state.gets).toBe(3));
+    expect(bubbles(container)).toEqual(["older, changed again", "hi", "new"]);
+  });
+
   it("applies the changes in seq order, so a later change to a Message wins", async () => {
     const server = fakeBotServer([said("m0", "user", "hi")]);
     const { container } = mount(server);

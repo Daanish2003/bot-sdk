@@ -1,6 +1,8 @@
 # Bot SDK
 
-Bots for a Host app: each user's Bots, with their Turns, Routines, Helpers, Memory, Skills, Knowledge, Computer and email (ADR 0027). The SDK is a set of `@botsdk/*` workspace packages under `packages/botsdk/` (spec #875). They aren't published: a Host in this repo depends on them with `workspace:*`, and each package exports its TypeScript source, so there is no build step. The SDK knows users only by an opaque id.
+Bots for a Host app: each user's Bots, with their Turns, Routines, Helpers, Memory, Skills, Knowledge, Computer and email (ADR 0027). The SDK is a set of `@botsdk/*` packages under `packages/botsdk/` (spec #875). This repo consumes them through workspace links to TypeScript source. Packed packages contain ESM JavaScript and type declarations and import in Node without a resolver hook. The SDK knows users only by an opaque id.
+
+Run `pnpm sdk:pack --pack-destination /path/to/tarballs` to build local tarballs for the SDK packages. Run `pnpm sdk:smoke` to pack and install them into a clean Node Host and check their entry points and types. These commands work locally without publishing anything.
 
 ## Packages
 
@@ -20,7 +22,9 @@ The core depends on `@tanstack/ai` and no model Provider. The Host installs the 
 
 ## shadcn components
 
-`@botsdk/ui` imports these from the Host's `@/components/ui/*` (and `@/lib/utils` for `cn`). Add them with the shadcn CLI, which also installs each component's own dependencies:
+Run `pnpm sdk:registry` to build the shadcn item from the current UI source. You can give the command an output path. The item installs under the Host's configured components directory and pins the SDK package versions. After publishing the matching packages or supplying local tarballs, install it with `pnpm dlx shadcn@latest add ./botsdk-ui.json`. Import the installed `botsdk/theme.css` after Tailwind and mount the Host's Sonner toaster.
+
+When working directly with the workspace source, `@botsdk/ui` imports these from the Host's `@/components/ui/*` (and `@/lib/utils` for `cn`). Add them with the shadcn CLI, which also installs each component's own dependencies:
 
 - `button`, `card`, `dialog`, `input`, `label`, `popover`, `select`, `textarea`, `attachment`
 
@@ -276,8 +280,8 @@ curl -fsSL --remote-name-all "https://raw.githubusercontent.com/e2b-dev/runtime/
 
 Sort out three things before the first `up` (found on 2026-11-01 on Omarchy, which is Arch-based, with kernel 7.2, Docker 29 and Compose 5.6):
 
-- **Ports.** Embed hardcodes 5432, 6379 and 9000, the defaults of this repo's `docker-compose.yml`. Move this repo's services: set `POSTGRES_PORT=5433`, `REDIS_PORT=6380` and `RUSTFS_PORT=9002` in the root `.env`, use those ports in `apps/web/.env`, and set `TEST_DATABASE_URL=postgresql://postgres:password@localhost:5433/ai-chat_test` when running the tests.
-- **The dashboard.** Embed's dashboard takes 3001, `apps/web`'s port. Move it with a `compose.override.yaml` beside Embed's files, which Compose loads by itself:
+- **Ports.** Embed hardcodes 5432, 6379 and 9000. This repo defaults to separate ports: Postgres on 5433, Redis on 6380 and RustFS on 9002. Use these ports in `apps/web/.env` too; the test database defaults to port 5433. Root `.env` overrides (`POSTGRES_PORT`, `REDIS_PORT`, `RUSTFS_PORT`) must match the app and test URLs.
+- **The dashboard.** Embed's dashboard takes 3001; this repo's web app uses 3011. If another repo needs 3001, move the dashboard with a `compose.override.yaml` beside Embed's files, which Compose loads by itself:
 
   ```yaml
   services:

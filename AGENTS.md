@@ -67,6 +67,8 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ## 5. Verify, Then Fix the Root Cause
 
+- For reviews, start with the requested scope and return prioritized findings with file references. Apply fixes only when requested. For broad reviews, map the affected areas first, then inspect each relevant entry point and its tests.
+- Keep tool results small. Search by path or symbol, read relevant line ranges, and batch independent reads. Run focused checks first. For verbose checks, capture the full log in a temp file, preserve the exit status, and read the summary and relevant failures.
 - **Verify; never assert on faith.** Before stating that a file, function, config key, API or library behavior exists or works, confirm it: read the file, grep, or run it, and cite the path. Docs, comments and memory are leads to verify. If you cannot verify, say so.
 - **Fix the root cause, everywhere.** When a defect has one cause in several places, fix every instance in the same change. If the real fix is large, name it and propose it instead of shipping only the surface patch.
 - **Done means verified.** A test is only trusted once it has been seen to fail (break the behavior, watch it go red). A CI fix is done when the pushed commit's job is green for that SHA, not when it passes locally.
@@ -95,6 +97,28 @@ Idea → grill → spec → tickets → per ticket, fresh session: implement (te
 - **After a PR merges**, clean up before anything else: `git switch main && git pull --ff-only`, then delete the branch locally (`git branch -d <branch>`) and on GitHub (`git push origin --delete <branch>`), then `git fetch --prune`. `-d` refuses a squash-merged branch; confirm the PR is merged (`gh pr view <n> --json state`) and ask the user to run `git branch -D <branch>`.
 - Domain language: `CONTEXT.md`. Decisions: `docs/adr/` (read the ones touching your area; don't silently contradict one).
 - `pnpm` only; never npm, npx, yarn or bun.
+
+## Agent compatibility
+
+- Shared project instructions live in `AGENTS.md`; `CLAUDE.md` imports them for Claude Code.
+- Codex reads repo skills from `.agents/skills/`; Claude Code uses `.claude/skills/`. For Codex, invoke a skill with `$name` (for example `$workflow` or `$pr`); `/name` examples in workflow docs use Claude's syntax. Start a fresh Codex thread between tickets.
+- Manual-only skills (`workflow`, `pr`, `ship-spec`, `scout-architecture`, `teach`) require an explicit user request. Codex records this in each skill's `agents/openai.yaml`. Read an available skill's instructions directly when no Skill tool exists; check the session's skill list before recommending plugin skills.
+- Codex project MCP configuration and lifecycle hooks live in `.codex/`. Read `docs/agents/codex.md` when setting up Codex or changing its hooks.
+- Preserve the same edit rules in either agent: generate `pnpm-lock.yaml` with pnpm; leave secret `.env` files to the user (`.env.schema` and `.env.example` are editable). Shell edits can bypass file hooks. Before finishing code changes, run `pnpm check-types` and lint changed files.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in this repo's GitHub Issues, through the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
 ---
 

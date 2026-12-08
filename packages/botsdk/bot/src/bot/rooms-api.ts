@@ -2,6 +2,7 @@ import {
   createRoomInput,
   renameRoomInput,
   roomInput,
+  roomThreadInput,
   roomMemberInput,
   roomSendInput,
 } from "@botsdk/client/bot/contract";
@@ -9,7 +10,7 @@ import {
 import { lastSeqOf } from "../chat/change-log";
 import type { BotSdkContext } from "../plugin";
 import { parseInput, type WithUser } from "../rpc-error";
-import { botMessages, createRoom, findRoom, listRooms } from "./conversation";
+import { botMessages, botMessagePage, createRoom, findRoom, listRooms } from "./conversation";
 import {
   addRoomMember,
   deleteRoom,
@@ -34,11 +35,12 @@ export function roomsApi(sdk: BotSdkContext) {
      * One of the user's Rooms, its Messages (each Bot Message with its author Bot), and `lastSeq`,
      * the cursor to follow its thread with `conversations.changes` from.
      */
-    get: async ({ userId, ...rest }: WithUser<typeof roomInput>) => {
-      const { conversationId } = parseInput(roomInput, rest);
+    get: async ({ userId, ...rest }: WithUser<typeof roomThreadInput>) => {
+      const { conversationId, page } = parseInput(roomThreadInput, rest);
       const room = await findRoom(sdk.db, userId, conversationId);
       // Read before the thread, so no change committed meanwhile falls behind the cursor.
       const lastSeq = await lastSeqOf(sdk.db, conversationId);
+      if (page) return { room, ...(await botMessagePage(sdk.db, conversationId, page)), lastSeq };
       return { room, messages: await botMessages(sdk.db, conversationId), lastSeq };
     },
 
