@@ -69,7 +69,7 @@ A user's own API key for a non-LLM service a tool needs, such as web search. Wit
 _Avoid_: Search key, Provider credentials (those are for Providers only)
 
 **Connection**:
-A user's sign-in to one of the apps the Host offers, such as Gmail or GitHub. Its tools come from an MCP server or from the Host itself. A user has at most one Connection per app. All of the user's Bots can use its tools. Signing in to a site in a Screen's Chrome is not a Connection.
+A user's sign-in to one of the apps the Host offers, such as Gmail or GitHub. Its tools come from an MCP server or from the Host itself. A user has at most one Connection per app. All of the user's Bots can use its tools, except a Bot the user limits to other Connections; the limit covers its Connector tools and is not a security wall. Signing in to a site in a Screen's Chrome is not a Connection.
 _Avoid_: Integration, connector, aggregator, MCP credential, Tool credential (that is an API key)
 
 **Connector tool**:
@@ -117,7 +117,7 @@ The Model a user picks for Generated images, independent of their Bots' Models. 
 _Avoid_: Image generator, image Provider
 
 **Bot**:
-An always-on agent a user has: it runs on the server, wakes on Triggers, keeps its memory and Skills, and talks to the user only through the Messages it sends. It has one Conversation with the user and can work across others, such as Rooms. A user can have many Bots; they share the Profiles and one Computer.
+An always-on agent a user has: it runs on the server, wakes on Triggers, keeps its memory and Skills, and talks to the user only through the Messages it sends. It has one Conversation with the user and can work across others, such as Rooms. A user can have many Bots, each with a name of its own; they share the Profiles and one Computer.
 _Avoid_: Agent, assistant, persona
 
 **Instructions**:
@@ -125,7 +125,7 @@ What the user writes about how one Bot should work. Only the user edits them, an
 _Avoid_: System prompt, persona, custom prompt
 
 **Bot template**:
-A starting copy of a Bot's setup (Instructions, Model, Skills, Routines and Custom Rules), supplied by the Host or saved by the user from one of their Bots. A Bot made from it does not follow later changes to it, and its Routines still need the user's Approval.
+A starting copy of a Bot's setup (a suggested name, Instructions, Model, Skills, Routines, its own Custom Rules and its Connection limit), supplied by the Host or saved by the user from one of their Bots. It never holds Memory or Secrets. A Bot made from it does not follow later changes to it, and its Routines still need the user's Approval.
 _Avoid_: Template (the Computer has one too), preset, blueprint
 
 **Turn**:
@@ -186,12 +186,16 @@ _Avoid_: Task list, to-do, activity feed
 The user holding one Bot still until they resume it: its Turn and Helpers stop, nothing wakes it, and what comes due meanwhile (a Routine run, a Check-in, a webhook call) is skipped, not run late. Assignments and answers are the exception: they aren't due at a set time, so open Assignments, results that arrived meanwhile and the user's answers to what the Bot asked wake it on resume. It is not a Routine's own pause, which holds only that Routine, nor a Ban, which the Host puts on a user.
 _Avoid_: Suspend, sleep, disable
 
+**Bot delete**:
+The user removing one Bot for good, with its 1:1 Conversation, Memory, Skills and other files of its own, Routines, Channel accounts and Custom Rules. What it said in Rooms stays, and a Room with no Bots left goes too. It cannot be undone.
+_Avoid_: Archive, remove, Bot reset (that keeps the Bot)
+
 **Bot reset**:
-The user giving one Bot a fresh start: it forgets its own Memory and drops its Routines, Check-ins, Helpers and pending Approvals, and its Conversation gets a reset mark at the end, so the Bot sees nothing from before it while the user can still scroll back. In a Room it leaves no mark for others to see; only that Bot stops seeing what was said there before. It keeps its Instructions, its Skills, its other files, the Assignments still open on it, which wake it afresh, and everything shared with the user's other Bots. It cannot be undone.
+The user giving one Bot a fresh start: it forgets its own Memory and drops its Routines, Check-ins, Helpers and pending Approvals, and its Conversation gets a reset mark at the end, so the Bot sees nothing from before it while the user can still scroll back. In a Room it leaves no mark for others to see; only that Bot stops seeing what was said there before. It keeps its Instructions, its Skills, its other files, the Assignments still open on it, which wake it afresh, its Custom Rules, and everything shared with the user's other Bots. It cannot be undone.
 _Avoid_: Wipe, delete, clear
 
 **Skill**:
-Written instructions for one kind of task, starting with when to use them, kept as a file in its Bot's own directory on the Computer, which the Bot reads only when it needs them. The Bot or the user writes one, or the Bot drafts one from a Demonstration. A Skill is never permission to act.
+Written instructions for one kind of task, starting with when to use them, kept as a file in its Bot's own directory on the Computer, which the Bot reads only when it needs them. The Bot or the user writes one, the user adds one from a file or from another Bot, or the Bot drafts one from a Demonstration. A Skill is never permission to act.
 _Avoid_: Plugin, prompt
 
 **Demonstration**:
@@ -211,7 +215,7 @@ A separate model's check of a Bot's risky tool call before it runs. Every shell 
 _Avoid_: Guardrail, moderation, safety check
 
 **Custom Rule**:
-A user's standing instruction, in their own words, for one kind of action their Bots might take, with one of four modes: do it without asking, do it only when the user asked for it, ask before doing it, or hand it off to the user. Auto-review reads it as the user's permission or restriction; the strictest matching rule wins, and none can make a Never-allowed action possible. It applies to all the user's Bots, or to one of them; a Bot's rule can tighten what it may do but never loosen it. The user writes it, or a Bot proposes it and it applies after the user's Approval.
+A user's standing instruction, in their own words, for one kind of action their Bots might take, with one of four modes: do it without asking, do it only when the user asked for it, ask before doing it, or hand it off to the user. Auto-review reads it as the user's permission or restriction; the strictest matching rule wins, and none can make a Never-allowed action possible. It applies to all the user's Bots, or to one of them; a Bot's rule can tighten what it may do but never loosen it. The user writes it, or a Bot proposes it and it applies after the user's Approval, to that Bot alone unless the user widens it.
 _Avoid_: Policy, permission rule, allowlist
 
 **Never-allowed action**:
