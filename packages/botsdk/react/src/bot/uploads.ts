@@ -62,6 +62,7 @@ export function useBotUploads() {
 
   return {
     items,
+    hasFiles: () => count.current > 0,
     add,
     remove: (key: string) => change((current) => current.filter((item) => item.key !== key)),
     clear: () => change(() => []),

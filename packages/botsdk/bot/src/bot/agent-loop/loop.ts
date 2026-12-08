@@ -25,7 +25,11 @@ import {
 import type { ModelUsage } from "../../models/internal";
 import type { MessageUsage } from "../../models/shared/usage";
 import { type ComputerHandle } from "../../computer/internal";
-import { type WorkflowContext, WorkflowYieldedError } from "../../runner/internal";
+import {
+  checkpointExternalWrite,
+  type WorkflowContext,
+  WorkflowYieldedError,
+} from "../../runner/internal";
 import {
   capResult,
   isLong,
@@ -126,6 +130,7 @@ export type LoopKit = {
     run: () => Promise<T>,
     write?: (tx: Transaction, result: T | string) => Promise<void>,
     reviewed?: Record<string, unknown>,
+    reconcileOnReplay?: boolean,
   ) => Promise<T | string | { error: string } | PendingApproval>;
   /** The Computer's tools: Shell, then the file tools Read, Write, Edit and List. */
   computerTools: AnyServerTool[];
@@ -708,12 +713,20 @@ export async function runLoop(
       if (toolCallId === undefined || !isLong(result)) return result;
       return ctx.step(`${name}:cut`, () => capLong(result, toolCallId));
     });
-  const liveRequest: LoopKit["liveRequest"] = (name, toolCallId, run, write, reviewed) =>
+  const liveRequest: LoopKit["liveRequest"] = (
+    name,
+    toolCallId,
+    run,
+    write,
+    reviewed,
+    reconcileOnReplay,
+  ) =>
     toolCall(toolCallId, async () => {
       // Auto-review first: a blocked call never runs.
       const blocked = reviewed && (await review(name, toolCallId, reviewed));
       if (blocked) return blocked;
-      const result = await ctx.step(name, async () => {
+      const guarded = reconcileOnReplay && (await ctx.patched("connector-write-v1"));
+      const request = async () => {
         beforeLiveTool();
         const ran = await run();
         // Setup's read is the loop's own: the Model never sees it as is, and it is never cut.
@@ -726,7 +739,16 @@ export async function runLoop(
         );
         if (reviewed) await keepOutput(toolCallId, async () => masked);
         return capLong(masked, toolCallId);
-      });
+      };
+      const result = guarded
+        ? await checkpointExternalWrite(
+            ctx,
+            name,
+            `${name}:started`,
+            request,
+            "The connector write was interrupted and may already have taken effect. Check the provider with a read-only tool before considering another write. If you cannot verify it, tell the user.",
+          )
+        : await ctx.step(name, request);
       // Not past a limit or a Stop: what `run` did is written, whenever it ran.
       if (!write) return result;
       await ctx.step(`${name}:write`, async (tx) => {

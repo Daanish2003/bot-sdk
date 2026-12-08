@@ -9,6 +9,7 @@ import { z } from "zod";
 import { job, jobEvent } from "../../src/storage";
 import { uuidv7 } from "../../src/lib/uuidv7";
 import {
+  checkpointExternalWrite,
   type JobDefinition,
   jobTable,
   type JobTable,
@@ -69,6 +70,25 @@ const step = (ctx: JobContext<object>, name: string) =>
     await point(name, "after");
     return name.toUpperCase();
   });
+
+listed({
+  name: "workflow.remote-write",
+  payload: z.object({}),
+  run: async (_payload, ctx) => {
+    const result = await checkpointExternalWrite(
+      ctx,
+      "write",
+      "write:started",
+      async () => {
+        effects.push("sent");
+        await point("write", "after");
+        return "sent";
+      },
+      "check provider",
+    );
+    results.push([result]);
+  },
+});
 
 // Test-only workflows.
 let results: string[][] = [];
@@ -305,6 +325,22 @@ async function jobOf(id: string) {
 const markers = async () => db().select().from(job).where(eq(job.name, MARKER));
 
 describe("a workflow's history", () => {
+  it("asks to verify a remote write when it loses the result Checkpoint", async () => {
+    const { timer, id } = await enqueue("workflow.remote-write");
+    holdAtPoint("write", "after");
+    const lost = attempt(timer);
+    await reached;
+    try {
+      await crash(timer);
+      await attempt(timer);
+      expect(effects).toEqual(["sent"]);
+      expect(results).toEqual([["check provider"]]);
+      expect(await jobOf(id)).toMatchObject({ status: "succeeded", attempts: 2 });
+    } finally {
+      release();
+      await lost;
+    }
+  });
   it("keeps a result holding a NUL without it, and returns what it kept, keeping the text of an escape", async () => {
     const { timer, id } = await enqueue("workflow.nul");
 

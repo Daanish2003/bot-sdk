@@ -67,6 +67,29 @@ export type WorkflowContext<Tx> = {
 };
 
 /**
+ * A remote write cannot commit in the transaction that saves its result. Record that it may
+ * have started, so replay can return an uncertain result if the write's result was lost.
+ */
+export async function checkpointExternalWrite<Tx, T, U>(
+  ctx: Pick<WorkflowContext<Tx>, "step">,
+  name: string,
+  startMarker: string,
+  run: () => Promise<T>,
+  uncertain: U,
+): Promise<T | U> {
+  let startedHere = false;
+  await ctx.step(
+    startMarker,
+    () => {
+      startedHere = true;
+      return null;
+    },
+    { yields: false },
+  );
+  return ctx.step<T | U>(name, () => (startedHere ? run() : uncertain));
+}
+
+/**
  * A replay met a call that doesn't match the recorded entry, or the workflow ended with entries
  * left over. It fails the job permanently, even if the workflow's code catches it.
  */

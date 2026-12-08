@@ -85,6 +85,7 @@ export function KnowledgeChip({
   // The Bot page already loads this, so it reads the cache.
   const botName = useQuery({
     ...orpc.bots.get.queryOptions({ input: { botId } }),
+    queryFn: ({ signal }) => orpc.bots.get.call({ botId, page: {} }, { signal }),
     select: (conversation) => conversation.bot.name,
     enabled: (changes?.length ?? 0) > 0,
   }).data;

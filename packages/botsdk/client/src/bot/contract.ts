@@ -70,6 +70,7 @@ export type BotThread = {
   warmings: BotWarming[];
   /** The change log's newest seq when the thread was read: the cursor for `conversations.changes`. */
   lastSeq: number;
+  older?: ThreadCursor | null;
 };
 
 /**
@@ -105,7 +106,12 @@ export type RoomThread = {
   messages: BotMessage[];
   /** The change log's newest seq when the thread was read: the cursor for `conversations.changes`. */
   lastSeq: number;
+  older?: ThreadCursor | null;
 };
+
+const threadCursor = z.object({ at: z.date(), id: z.uuid() });
+const threadPage = z.object({ before: threadCursor.optional() }).optional();
+export type ThreadCursor = z.infer<typeof threadCursor>;
 
 /** A file the user stored to send their Bot. */
 export type BotUpload = { id: string; name: string; size: number; mediaType: string };
@@ -133,6 +139,7 @@ export const createBotInput = z.object({
 
 /** The input of the methods that act on one of the user's Bots, besides `userId`. */
 export const botInput = z.object({ botId: z.uuid() });
+export const botThreadInput = botInput.extend({ page: threadPage });
 
 /**
  * `bots.stop`'s input, besides `userId`: the Bot, and the Conversation of the Turn to stop (its 1:1
@@ -157,6 +164,7 @@ export const createRoomInput = z.object({
 
 /** The input of the methods that act on one of the user's Rooms, besides `userId`. */
 export const roomInput = z.object({ conversationId: z.uuid() });
+export const roomThreadInput = roomInput.extend({ page: threadPage });
 
 /** `rooms.rename`'s input, besides `userId`. */
 export const renameRoomInput = z.object({
@@ -327,7 +335,7 @@ const bots = {
   /** The user's Bots, the newest activity first, with their last sent Message and Turn status. */
   list: oc.output(type<ListedBot[]>()),
   /** One of the user's Bots and its thread; another user's is not found. */
-  get: oc.input(botInput).output(type<BotThread>()),
+  get: oc.input(botThreadInput).output(type<BotThread>()),
   /** Sends the user's Message to their Bot and returns the saved user Message. */
   send: oc.input(sendInput).output(botMessageSchema),
   /** Stores a file the user will send their Bot. Rate-limited like attachments. */
@@ -378,7 +386,7 @@ const rooms = {
   /** The user's Rooms, the newest activity first. */
   list: oc.output(type<Room[]>()),
   /** One of the user's Rooms and its thread. */
-  get: oc.input(roomInput).output(type<RoomThread>()),
+  get: oc.input(roomThreadInput).output(type<RoomThread>()),
   /** Creates a Room with two or more of the user's Bots; the first is the lead. */
   create: oc.input(createRoomInput).output(type<Room>()),
   /** Sends the user's Message to the Room, and returns it: it wakes the lead. */

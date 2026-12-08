@@ -607,3 +607,22 @@ describe("a Turn another tab started", () => {
     expect(server.log.calls.at(-1)).toBeGreaterThan(server.log.calls[0]!);
   });
 });
+
+it("keeps a newer draft when a previous send is refused", async () => {
+  const server = fakeBotServer();
+  const response = Promise.withResolvers<void>();
+  const fetch = async (request: Request) => {
+    if (request.url.endsWith("/bots/send")) await response.promise;
+    return server.fetch(request);
+  };
+  mount({ ...server, fetch });
+  server.refuseNext(rpcError("PAYMENT_REQUIRED", "error.quotaSpent", "Quota spent"));
+  await type("Previous message");
+  const composer = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+  fireEvent.change(composer, { target: { value: "New unsent draft" } });
+  await act(async () => {
+    response.resolve();
+  });
+  await screen.findByRole("button", { name: "Retry send" });
+  expect(composer.value).toBe("New unsent draft");
+});

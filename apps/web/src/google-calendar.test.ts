@@ -191,6 +191,7 @@ describe("the Google Calendar tools", () => {
         method: "POST",
         url: `${api}/calendars/primary/events?sendUpdates=all`,
         body: {
+          id: expect.stringMatching(/^[0-9a-f]{32}$/),
           summary: "Stand-up",
           start: { dateTime: "2026-11-18T09:00:00Z" },
           end: { dateTime: "2026-11-18T09:15:00Z" },
@@ -215,6 +216,25 @@ describe("the Google Calendar tools", () => {
       },
     ]);
     expect(result).toMatchObject({ event: { id: "ev1", title: "Retro" } });
+  });
+
+  it("looks up the same event after a lost create response without posting twice", async () => {
+    let eventId = "";
+    const { sent, tools } = fakeGoogle(({ method, url, body }) => {
+      if (method === "POST") {
+        eventId = (body as { id: string }).id;
+        throw new TypeError("Connection dropped");
+      }
+      expect(url).toBe(`${api}/calendars/primary/events/${eventId}`);
+      return json({ ...googleEvent, id: eventId });
+    });
+    const result = await run(tools.create_event, {
+      title: "Stand-up",
+      start: { date: "2026-11-18" },
+      end: { date: "2026-11-19" },
+    });
+    expect(result).toMatchObject({ event: { id: eventId } });
+    expect(sent.map(({ method }) => method)).toEqual(["POST", "GET"]);
   });
 
   it("update_event replaces a time whole, so an all-day event can become a timed one", async () => {

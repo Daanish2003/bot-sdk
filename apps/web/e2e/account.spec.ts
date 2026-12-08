@@ -87,3 +87,13 @@ test("a seeded user is signed in, and its password signs in on the form", async 
   await signInOnForm(page, user.email, user.password);
   await expect(page).toHaveURL(/\/bots$/);
 });
+
+test("Account offers the authenticated Bot data download", async ({ page }) => {
+  await signInAsSeededUser(page);
+  await page.goto("/settings/account");
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export my data" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^chat-export-\d{4}-\d{2}-\d{2}\.json$/);
+});

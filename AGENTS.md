@@ -67,6 +67,8 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ## 5. Verify, Then Fix the Root Cause
 
+- For reviews, start with the requested scope and return prioritized findings with file references. Apply fixes only when requested. For broad reviews, map the affected areas first, then inspect each relevant entry point and its tests.
+- Keep tool results small. Search by path or symbol, read relevant line ranges, and batch independent reads. Run focused checks first. For verbose checks, capture the full log in a temp file, preserve the exit status, and read the summary and relevant failures.
 - **Verify; never assert on faith.** Before stating that a file, function, config key, API or library behavior exists or works, confirm it: read the file, grep, or run it, and cite the path. Docs, comments and memory are leads to verify. If you cannot verify, say so.
 - **Fix the root cause, everywhere.** When a defect has one cause in several places, fix every instance in the same change. If the real fix is large, name it and propose it instead of shipping only the surface patch.
 - **Done means verified.** A test is only trusted once it has been seen to fail (break the behavior, watch it go red). A CI fix is done when the pushed commit's job is green for that SHA, not when it passes locally.

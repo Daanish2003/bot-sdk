@@ -1,6 +1,7 @@
 import {
   createBotInput,
   botInput,
+  botThreadInput,
   botStopInput,
   sendInput,
   uploadInput,
@@ -14,6 +15,7 @@ import type { BotSdkContext } from "../plugin";
 import { parseInput, rpcError, type WithUser } from "../rpc-error";
 import {
   botMessages,
+  botMessagePage,
   createBot,
   findBot,
   latestTurnStatus,
@@ -63,24 +65,31 @@ export function botsApi(sdk: BotSdkContext) {
      * and its cache warmings, and `lastSeq`, the cursor to follow its thread with
      * `conversations.changes` from; another user's is not found.
      */
-    get: async ({ userId, ...rest }: WithUser<typeof botInput>) => {
-      const { botId } = parseInput(botInput, rest);
+    get: async ({ userId, ...rest }: WithUser<typeof botThreadInput>) => {
+      const { botId, page } = parseInput(botThreadInput, rest);
       const found = await findBot(sdk.db, userId, botId);
       if (!found) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
       const { conversationId, ...bot } = found;
       // Read before the thread, so no change committed meanwhile falls behind the cursor.
       const lastSeq = await lastSeqOf(sdk.db, conversationId);
-      const [messages, turnStatus] = await Promise.all([
-        botMessages(sdk.db, conversationId),
+      const [window, turnStatus] = await Promise.all([
+        page
+          ? botMessagePage(sdk.db, conversationId, page)
+          : botMessages(sdk.db, conversationId).then((messages) => ({
+              messages,
+              older: undefined,
+            })),
         // The 1:1's Turn: the Bot's Room work shows in its Tasks view (spec #1055).
         latestTurnStatus(sdk.db, bot.id, conversationId),
       ]);
+      const { messages, older } = window;
+      const range = { from: older?.at, until: page?.before?.at };
       // Each Turn's Triggers and whether it sent anything, for the dividers of Routine runs.
       const [turns, userStatus, summaries, warmings] = await Promise.all([
-        turnProvenance(sdk.db, userId, bot.id, conversationId, messages),
+        turnProvenance(sdk.db, userId, bot.id, conversationId, messages, range),
         userTurnStatus(sdk.db, messages),
-        botSummaries(sdk.db, bot.id, conversationId),
-        botWarmings(sdk, userId, bot.id),
+        botSummaries(sdk.db, bot.id, conversationId, range),
+        botWarmings(sdk, userId, bot.id, range),
       ]);
       return {
         bot: { ...bot, turnStatus, userTurnStatus: userStatus },
@@ -90,6 +99,7 @@ export function botsApi(sdk: BotSdkContext) {
         summaries,
         warmings,
         lastSeq,
+        ...(page && { older }),
       };
     },
 

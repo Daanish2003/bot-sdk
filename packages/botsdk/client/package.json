@@ -40,7 +40,13 @@
     "./i18n": "./src/i18n/index.ts",
     "./uuidv7": "./src/uuidv7.ts"
   },
+  "publishConfig": {
+    "access": "public",
+    "directory": "dist",
+    "linkDirectory": false
+  },
   "scripts": {
+    "prepack": "node ../../../scripts/package-botsdk.mjs",
     "check-types": "tsc --noEmit"
   },
   "dependencies": {

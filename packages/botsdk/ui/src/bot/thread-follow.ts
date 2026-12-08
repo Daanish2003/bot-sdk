@@ -23,6 +23,7 @@ export function useThreadFollow(threadId: string, ownMessageId: string | undefin
   const lastTop = useRef(0);
   // Growth the reader asked for by opening something, which lasts until the frames after the click.
   const expanding = useRef(false);
+  const prependAnchor = useRef<{ child: Element; top: number }>(null);
   const toEnd = (element: HTMLDivElement) => {
     element.scrollTop = element.scrollHeight;
     lastTop.current = element.scrollTop;
@@ -36,7 +37,15 @@ export function useThreadFollow(threadId: string, ownMessageId: string | undefin
       following.current = true;
     }
     const element = scroller.current;
-    if (element && following.current && !expanding.current) toEnd(element);
+    if (!element) return;
+    const anchor = prependAnchor.current;
+    if (anchor) {
+      prependAnchor.current = null;
+      if (element.contains(anchor.child)) {
+        element.scrollTop += anchor.child.getBoundingClientRect().top - anchor.top;
+        lastTop.current = element.scrollTop;
+      }
+    } else if (following.current && !expanding.current) toEnd(element);
   });
 
   // Growth that renders nothing here: watch the children's size, and re-watch when they change.
@@ -95,6 +104,18 @@ export function useThreadFollow(threadId: string, ownMessageId: string | undefin
           expanding.current = false;
         }),
       );
+    },
+    beforePrepend: () => {
+      const element = scroller.current;
+      if (!element) return;
+      const edge = element.getBoundingClientRect().top;
+      const child = Array.from(element.children).find(
+        (item) =>
+          !item.hasAttribute("data-load-history") && item.getBoundingClientRect().bottom > edge,
+      );
+      if (!child) return;
+      following.current = false;
+      prependAnchor.current = { child, top: child.getBoundingClientRect().top };
     },
   };
 }

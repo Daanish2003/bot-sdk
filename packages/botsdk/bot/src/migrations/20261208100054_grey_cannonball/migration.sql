@@ -1,0 +1,1 @@
+CREATE INDEX "message_conversation_id_created_at_id_idx" ON "botsdk"."message" ("conversation_id","created_at" DESC NULLS LAST,"id" DESC NULLS LAST);

@@ -42,8 +42,9 @@ export function usersApi(sdk: BotSdkContext) {
     /** Deletes everything the core and the features hold for the user, in one transaction. Idempotent. */
     delete: ({ userId }: { userId: string }) => deleteUserData(sdk, userId),
     /**
-     * Everything the SDK keeps for the user, as one document (`version: 2`): the core's `version`
+     * The SDK's exportable data for the user, as one document (`version: 2`): the core's `version`
      * and `exportedAt`, and each exporting part under its id (`bot`, `models`, a feature's).
+     * This contains the sections supplied by enabled exporters. It is not a backup.
      * Empty for an unknown id.
      */
     export: ({ userId }: { userId: string }) => exportUserData(sdk, userId),
@@ -60,7 +61,7 @@ export type UsersApi = ReturnType<typeof usersApi>;
 export type UserExport = { version: 2; exportedAt: Date; [pluginId: string]: unknown };
 
 /**
- * Everything the SDK keeps for a user, as one document, read in one repeatable-read snapshot: the
+ * Each enabled exporter's data for a user, as one document, read in one repeatable-read snapshot: the
  * core's `version` and `exportedAt`, and each exporting plugin's part under its plugin id. A plugin
  * that is not installed has no key. An unknown user id gives an empty document, not an error.
  */

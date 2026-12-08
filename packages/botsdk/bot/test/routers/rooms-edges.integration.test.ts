@@ -865,3 +865,63 @@ describe("a Message posted to a Room from a Channel", () => {
     timeout,
   );
 });
+
+it("refuses a Room send when its intended lead is removed while preparing the send", async () => {
+  const { client, deps, user, scout, room } = await threeBotRoom();
+  const entered = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const wrapped = {
+    ...deps,
+    models: {
+      ...deps.models,
+      resolveModelCall: async (...args: Parameters<typeof deps.models.resolveModelCall>) => {
+        entered.resolve();
+        await resume.promise;
+        return deps.models.resolveModelCall(...args);
+      },
+    },
+  };
+  const sending = postToRoom(wrapped, {
+    id: uuidv7(),
+    userId: user.id,
+    conversationId: room.conversationId,
+    text: "Plan the launch",
+    channel: "web",
+  });
+  const result = expect(sending).rejects.toMatchObject({ code: "CONFLICT" });
+  await entered.promise;
+  try {
+    await client.rooms.removeMember({ conversationId: room.conversationId, botId: scout.id });
+  } finally {
+    resume.resolve();
+  }
+  await result;
+  expect((await client.rooms.get({ conversationId: room.conversationId })).messages).toEqual([]);
+});
+
+it("pages Room history without gaps when timestamps match", async () => {
+  const { client, room } = await threeBotRoom();
+  const at = new Date();
+  const ids = Array.from({ length: 55 }, () => uuidv7()).sort();
+  await getTestDb()
+    .insert(message)
+    .values(
+      ids.map((id) => ({
+        id,
+        conversationId: room.conversationId,
+        role: "user" as const,
+        status: "complete" as const,
+        createdAt: at,
+        parts: { schemaVersion: 1 as const, parts: [{ type: "text" as const, text: id }] },
+      })),
+    );
+  const recent = await client.rooms.get({ conversationId: room.conversationId, page: {} });
+  expect(recent.messages.map(({ id }) => id)).toEqual(ids.slice(5));
+  expect(recent.older).toEqual({ id: ids[5], at });
+  const earlier = await client.rooms.get({
+    conversationId: room.conversationId,
+    page: { before: recent.older! },
+  });
+  expect(earlier.messages.map(({ id }) => id)).toEqual(ids.slice(0, 5));
+  expect(earlier.older).toBeNull();
+});

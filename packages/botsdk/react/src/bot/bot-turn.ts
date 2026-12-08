@@ -7,6 +7,7 @@ import { useSyncExternalStore } from "react";
 import { type BotSdkOrpc, useChatAdapter } from "../provider";
 import { uuidv7 } from "@botsdk/client/uuidv7";
 import { inOrder, syncBot, useBotSync } from "./bot-sync";
+import { mergeById, useThreadHistory } from "./thread-history";
 
 /** A Message as the Conversation shows it: a saved one, or the user's Message still being sent. */
 export type ShownBotMessage = BotMessage & { pending?: true };
@@ -19,13 +20,13 @@ type LocalTurn = { sends: number; pending: ShownBotMessage[] };
 
 /**
  * The sends in flight on one client, by Bot. They outlive any Conversation view. `unsent` holds, by
- * Bot, the last send whose every attempt failed on the network, with its id: the server may have saved
- * it, so sending that text again reuses the id.
+ * Bot, text and attachments, the ID of a send whose outcome was uncertain. Sending that
+ * text and attachments again reuses the ID because the server may have saved it.
  */
 type LocalTurns = {
   snapshot: ReadonlyMap<string, LocalTurn>;
   listeners: Set<() => void>;
-  unsent: Map<string, { text: string; files: string; id: string }>;
+  unsent: Map<string, string>;
 };
 
 const noTurns: ReadonlyMap<string, LocalTurn> = new Map();
@@ -82,6 +83,13 @@ export function browserTimeZone(): string | undefined {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
 }
 
+/** A timeout or server error may have happened after the Message committed. */
+export function sendWasRefused(error: unknown): boolean {
+  return (
+    error instanceof ORPCError && error.status >= 400 && error.status < 500 && error.status !== 408
+  );
+}
+
 /** Calls `bots.send`, again with the same input while the request fails on the network. */
 async function sendWithRetry(
   orpc: BotSdkOrpc,
@@ -128,11 +136,10 @@ async function runSend(
   const listKey = orpc.bots.list.queryKey();
 
   const unsent = storeOf(queryClient).unsent;
-  const lost = unsent.get(botId);
   const fileIds = files.map((file) => file.id);
-  const signature = fileIds.join(",");
-  const id = lost?.text === text && lost.files === signature ? lost.id : uuidv7();
-  unsent.delete(botId);
+  const key = JSON.stringify([botId, text, fileIds]);
+  const id = unsent.get(key) ?? uuidv7();
+  unsent.delete(key);
   const pending: ShownBotMessage = {
     id: `pending-${++pendingSequence}`,
     role: "user",
@@ -171,7 +178,7 @@ async function runSend(
     // An error after the save (a cache write) is no refusal. A send that got no answer may have been
     // saved, so its id is kept for the same text; a refused one goes back to the composer.
     if (!saved) {
-      if (!(error instanceof ORPCError)) unsent.set(botId, { text, files: signature, id });
+      if (!sendWasRefused(error)) unsent.set(key, id);
       onRefused?.(text, error, files);
     }
   } finally {
@@ -208,9 +215,15 @@ export function useBotTurn(
   const queryClient = useQueryClient();
   const local = useLocalTurns().get(botId);
   const sending = local !== undefined;
-  const query = useQuery(orpc.bots.get.queryOptions({ input: { botId } }));
+  const query = useQuery({
+    ...orpc.bots.get.queryOptions({ input: { botId } }),
+    queryFn: ({ signal }) => orpc.bots.get.call({ botId, page: {} }, { signal }),
+  });
+  const history = useThreadHistory(botId, query.data, (before) =>
+    orpc.bots.get.call({ botId, page: { before } }),
+  );
 
-  const messages: ShownBotMessage[] = [...(query.data?.messages ?? []), ...(local?.pending ?? [])];
+  const messages: ShownBotMessage[] = [...history.messages, ...(local?.pending ?? [])];
   const last = messages.at(-1);
   const working = sending || query.data?.bot.turnStatus === "running";
   const status = query.data?.bot.userTurnStatus;
@@ -221,12 +234,21 @@ export function useBotTurn(
     bot: query.data?.bot,
     error: query.error,
     messages,
+    older: history.older,
+    loadEarlier: history.loadEarlier,
+    loadingEarlier: history.loadingEarlier,
     /** Each Turn's provenance: the Triggers it took, and whether it sent anything. */
-    turns: query.data?.turns ?? [],
+    turns: mergeById(history.pages.map((page) => page.turns ?? [])).sort(
+      (a, b) => +a.startedAt - +b.startedAt,
+    ),
     /** The Bot's Summaries, oldest first (#676). */
-    summaries: query.data?.summaries ?? [],
+    summaries: mergeById(history.pages.map((page) => page.summaries ?? [])).sort(
+      (a, b) => +a.at - +b.at,
+    ),
     /** The calls that warmed the Bot's cache, oldest first (#677). */
-    warmings: query.data?.warmings ?? [],
+    warmings: mergeById(history.pages.map((page) => page.warmings ?? [])).sort(
+      (a, b) => +a.at - +b.at,
+    ),
     working,
     seenMessageId: status === "complete" ? answered : undefined,
     failedMessageId: status === "error" ? answered : undefined,

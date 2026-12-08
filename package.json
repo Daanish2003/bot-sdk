@@ -10,6 +10,9 @@
   "scripts": {
     "dev": "turbo run dev",
     "build": "turbo run build",
+    "sdk:pack": "pnpm --filter '@botsdk/*' --filter '!@botsdk/ui' --workspace-concurrency=2 --recursive pack",
+    "sdk:registry": "node scripts/build-botsdk-registry.mjs",
+    "sdk:smoke": "node scripts/smoke-botsdk.mjs",
     "check-types": "turbo run check-types",
     "test": "turbo run test:vitest",
     "test:vitest": "vitest run",
@@ -46,6 +49,7 @@
     "lint-staged": "^17.5.0",
     "oxfmt": "^0.66.0",
     "oxlint": "^1.81.0",
+    "tsdown": "0.23.7",
     "turbo": "^2.10.12",
     "typescript": "catalog:",
     "varlock": "catalog:",

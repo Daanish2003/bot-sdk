@@ -10,6 +10,11 @@ configuration and hooks are subject to Codex's trust controls and any managed
 policy. Restart Codex after changing the setup. Verify the servers with
 `codex mcp list`; listing them confirms configuration, not server connectivity.
 
+The project config sets auto-compaction at 200,000 active context tokens,
+subject to the model's context limit. It also limits each tool result retained
+in context to about 2,000 tokens. Save verbose check output to a temporary log
+and read relevant ranges when the result is truncated.
+
 Invoke repo workflows with `$workflow`, `$pr`, `$scout-architecture`, `$ship-spec`
 or `$teach`. Their `agents/openai.yaml` files keep invocation manual. The Claude
 copies remain in `.claude/skills/`. When updating a workflow, keep both copies in

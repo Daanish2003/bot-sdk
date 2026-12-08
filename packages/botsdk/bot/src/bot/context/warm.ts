@@ -9,7 +9,7 @@ import {
   type StreamChunk,
   type TextOptions,
 } from "@tanstack/ai";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type pg from "pg";
 
@@ -324,10 +324,19 @@ export async function botWarmings(
   deps: Pick<BotSdkContext, "db">,
   userId: string,
   botId: string,
+  range: { from?: Date; until?: Date } = {},
 ): Promise<BotWarming[]> {
   return deps.db
     .select({ id: usage.id, at: usage.createdAt, costMicros: usage.costMicros })
     .from(usage)
-    .where(and(eq(usage.userId, userId), eq(usage.kind, "warm"), eq(usage.sourceId, botId)))
+    .where(
+      and(
+        eq(usage.userId, userId),
+        eq(usage.kind, "warm"),
+        eq(usage.sourceId, botId),
+        range.from && gte(usage.createdAt, range.from),
+        range.until && lte(usage.createdAt, range.until),
+      ),
+    )
     .orderBy(asc(usage.createdAt), asc(usage.id));
 }
