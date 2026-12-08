@@ -3,6 +3,7 @@ import { Button } from "@ai-chat/ui/components/button";
 import { Checkbox } from "@ai-chat/ui/components/checkbox";
 import { Input } from "@ai-chat/ui/components/input";
 import { Label } from "@ai-chat/ui/components/label";
+import { ExportDataButton } from "@botsdk/ui/settings/export-data-button";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -16,7 +17,7 @@ export function AccountPage() {
   if (!current) return null;
 
   return (
-    <main className="mx-auto w-full max-w-2xl space-y-8 p-6">
+    <div className="mx-auto w-full max-w-2xl space-y-8 p-6">
       <h1 className="text-xl font-semibold">Account</h1>
       <ProfileSection name={current.user.name} />
       <EmailSection email={current.user.email} />
@@ -25,8 +26,16 @@ export function AccountPage() {
       <PasskeysSection />
       <ConnectedAccountsSection />
       <SessionsSection currentSessionId={current.session.id} />
+      <section className="space-y-2">
+        <h2 className="text-sm font-medium">Bot data export</h2>
+        <p className="text-sm text-muted-foreground">
+          Download Bot and Room messages, Assignments, and available feature data as JSON. The
+          download excludes attachment contents and account credentials.
+        </p>
+        <ExportDataButton />
+      </section>
       <DangerSection email={current.user.email} />
-    </main>
+    </div>
   );
 }
 

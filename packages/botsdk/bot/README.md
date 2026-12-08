@@ -1,6 +1,8 @@
 # Bot SDK
 
-Bots for a Host app: each user's Bots, with their Turns, Routines, Helpers, Memory, Skills, Knowledge, Computer and email (ADR 0027). The SDK is a set of `@botsdk/*` workspace packages under `packages/botsdk/` (spec #875). They aren't published: a Host in this repo depends on them with `workspace:*`, and each package exports its TypeScript source, so there is no build step. The SDK knows users only by an opaque id.
+Bots for a Host app: each user's Bots, with their Turns, Routines, Helpers, Memory, Skills, Knowledge, Computer and email (ADR 0027). The SDK is a set of `@botsdk/*` packages under `packages/botsdk/` (spec #875). This repo consumes them through workspace links to TypeScript source. Packed packages contain ESM JavaScript and type declarations and import in Node without a resolver hook. The SDK knows users only by an opaque id.
+
+Run `pnpm sdk:pack --pack-destination /path/to/tarballs` to build local tarballs for the SDK packages. Run `pnpm sdk:smoke` to pack and install them into a clean Node Host and check their entry points and types. These commands work locally without publishing anything.
 
 ## Packages
 
@@ -20,7 +22,9 @@ The core depends on `@tanstack/ai` and no model Provider. The Host installs the 
 
 ## shadcn components
 
-`@botsdk/ui` imports these from the Host's `@/components/ui/*` (and `@/lib/utils` for `cn`). Add them with the shadcn CLI, which also installs each component's own dependencies:
+Run `pnpm sdk:registry` to build the shadcn item from the current UI source. You can give the command an output path. The item installs under the Host's configured components directory and pins the SDK package versions. After publishing the matching packages or supplying local tarballs, install it with `pnpm dlx shadcn@latest add ./botsdk-ui.json`. Import the installed `botsdk/theme.css` after Tailwind and mount the Host's Sonner toaster.
+
+When working directly with the workspace source, `@botsdk/ui` imports these from the Host's `@/components/ui/*` (and `@/lib/utils` for `cn`). Add them with the shadcn CLI, which also installs each component's own dependencies:
 
 - `button`, `card`, `dialog`, `input`, `label`, `popover`, `select`, `textarea`, `attachment`
 

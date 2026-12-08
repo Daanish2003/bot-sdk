@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { CrownIcon, EllipsisIcon, UsersIcon } from "lucide-react";
-import { Fragment, useState } from "react";
+import { Fragment, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
 import { hopLimit } from "@botsdk/client/bot/mentions";
@@ -18,6 +19,7 @@ import { RoomMembers } from "./room-members";
 import { ReviewRequest } from "./review-request";
 import { OneBotWarning, RoomSettingsDialog } from "./room-settings";
 import { useThreadFollow } from "./thread-follow";
+import { ThreadAnnouncement } from "./thread-announcement";
 
 /**
  * A Room (spec #1055): one column of Messages, each with its author's avatar and name ("deleted
@@ -25,13 +27,57 @@ import { useThreadFollow } from "./thread-follow";
  * sends to the Room: to the members it @mentions, or to the lead.
  */
 export function RoomConversation({ conversationId }: { conversationId: string }) {
+  return <RoomConversationView key={conversationId} conversationId={conversationId} />;
+}
+
+type RoomDraft = { text: string; failed: { id: string; text: string }[] };
+const emptyDraft: RoomDraft = { text: "", failed: [] };
+type Composer = { draft: RoomDraft; listeners: Set<() => void> };
+const composers = new WeakMap<QueryClient, Map<string, Composer>>();
+
+/** A Room keeps its draft when the user leaves its route and returns in the same session. */
+function useRoomDraft(conversationId: string) {
+  const queryClient = useQueryClient();
+  let rooms = composers.get(queryClient);
+  if (!rooms) composers.set(queryClient, (rooms = new Map()));
+  let entry = rooms.get(conversationId);
+  if (!entry) rooms.set(conversationId, (entry = { draft: emptyDraft, listeners: new Set() }));
+  const room = entry;
+  const composer = useSyncExternalStore(
+    (listener) => {
+      room.listeners.add(listener);
+      return () => room.listeners.delete(listener);
+    },
+    () => room.draft,
+    () => emptyDraft,
+  );
+  const updateComposer = (update: (draft: RoomDraft) => RoomDraft) => {
+    room.draft = update(room.draft);
+    room.listeners.forEach((listener) => listener());
+  };
+  return { composer, updateComposer };
+}
+
+function RoomConversationView({ conversationId }: { conversationId: string }) {
   const i18n = useI18n();
   const { t, locale } = i18n;
-  const { room, messages, error, send, sending, working, stop } = useRoom(conversationId);
+  const { composer, updateComposer } = useRoomDraft(conversationId);
+  const {
+    room,
+    messages,
+    error,
+    send,
+    sending,
+    working,
+    stop,
+    older,
+    loadEarlier,
+    loadingEarlier,
+  } = useRoom(conversationId);
   const choices = useRoomChoices(conversationId);
-  const [draft, setDraft] = useState("");
+  const setDraft = (text: string) => updateComposer((current) => ({ ...current, text }));
   const [managing, setManaging] = useState(false);
-  const follow = useThreadFollow(
+  const { beforePrepend, ...follow } = useThreadFollow(
     conversationId,
     messages.filter((message) => message.role === "user").at(-1)?.id,
   );
@@ -47,13 +93,23 @@ export function RoomConversation({ conversationId }: { conversationId: string })
   const names = new Map(room.members.map((member) => [member.botId, member]));
   const nameOf = (botId: string) => names.get(botId)?.name ?? t("bots.deletedBot");
 
-  const submit = () => {
-    const text = draft.trim();
-    if (!text || sending || !room || room.members.length < 2) return;
-    setDraft("");
-    // A refused send puts its text back in the composer and says why.
+  const sendMessage = (text: string, retryId?: string) => {
+    if (!text || sending || room.members.length < 2) return;
+    if (retryId) {
+      updateComposer((current) => ({
+        ...current,
+        failed: current.failed.filter(({ id }) => id !== retryId),
+      }));
+    } else {
+      setDraft("");
+    }
     void send(text).catch((refusal) => {
-      setDraft(text);
+      const failed = { id: retryId ?? crypto.randomUUID(), text };
+      updateComposer((current) =>
+        current.text || retryId
+          ? { ...current, failed: [...current.failed, failed] }
+          : { ...current, text },
+      );
       toast.error(serverErrorText(i18n, refusal));
     });
   };
@@ -82,8 +138,31 @@ export function RoomConversation({ conversationId }: { conversationId: string })
         {...follow}
         className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-[max(1rem,calc((100%-48rem)/2))] py-4 *:shrink-0"
       >
+        {older && (
+          <div data-load-history className="self-center">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={loadingEarlier}
+              onClick={() =>
+                void loadEarlier(beforePrepend).catch((error) =>
+                  toast.error(serverErrorText(i18n, error)),
+                )
+              }
+            >
+              {t(loadingEarlier ? "bots.loadingEarlier" : "bots.loadEarlier")}
+            </Button>
+          </div>
+        )}
         {messages.length === 0 && (
-          <p className="m-auto text-sm text-muted-foreground">{t("bots.noMessages")}</p>
+          <p className="m-auto px-3 text-center text-sm text-muted-foreground">
+            {room.members.length < 2
+              ? t("bots.noMessages")
+              : t("bots.roomEmpty", {
+                  lead: (room.members.find((member) => member.lead) ?? room.members[0])!.name,
+                })}
+          </p>
         )}
         {messages.map((message) => {
           if (message.role === "reset") return null;
@@ -172,17 +251,35 @@ export function RoomConversation({ conversationId }: { conversationId: string })
           );
         })}
       </div>
+      {composer.failed.length > 0 && (
+        <ul aria-label={t("bots.failedSends")} className="border-t px-4 py-2">
+          {composer.failed.map((failed) => (
+            <li key={failed.id} className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-sm">{failed.text}</span>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={sending || room.members.length < 2}
+                onClick={() => sendMessage(failed.text, failed.id)}
+              >
+                {t("bots.retrySend")}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ThreadAnnouncement messages={messages} />
       <RoomComposer
         members={room.members}
-        draft={draft}
+        draft={composer.text}
         setDraft={setDraft}
-        onSend={submit}
+        onSend={() => sendMessage(composer.text.trim())}
         onStop={
           working
             ? () => void stop().catch((refusal) => toast.error(serverErrorText(i18n, refusal)))
             : undefined
         }
-        disabled={room.members.length < 2}
+        disabled={sending || room.members.length < 2}
       />
     </section>
   );

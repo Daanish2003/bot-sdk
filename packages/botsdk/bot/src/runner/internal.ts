@@ -39,6 +39,7 @@ export {
 } from "./jobs/store";
 export { createRunner, type RunnerApi, runnerJobs } from "./plugin";
 export {
+  checkpointExternalWrite,
   createWorkflow,
   type HistoryKind,
   NonDeterminismError,

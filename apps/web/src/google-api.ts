@@ -1,5 +1,14 @@
 import { ConnectionBrokenError } from "@botsdk/mcp";
 
+export class GoogleApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 /**
  * Calls one of Google's REST APIs as the user, with a Connection's access token, and answers the
  * JSON body. A token Google refuses throws a `ConnectionBrokenError`, so the Bot is told to have
@@ -32,7 +41,8 @@ export async function googleApi(
   if (response.status === 401 || scopeMissing) {
     throw new ConnectionBrokenError(`${app} refused the Connection's token`);
   }
-  throw new Error(
+  throw new GoogleApiError(
+    response.status,
     `${app} answered HTTP ${response.status}${error?.message ? `: ${error.message}` : ""}`,
   );
 }

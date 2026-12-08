@@ -776,6 +776,13 @@ DELETE FROM "botsdk"."__migrations" WHERE "feature" = 'mcp';
 insert into botsdk.__migrations (feature, migration) values ('core', '20261118115121_drop_mcp_connection');
 commit;
 
+-- core/20261208100054_grey_cannonball
+begin;
+CREATE INDEX "message_conversation_id_created_at_id_idx" ON "botsdk"."message" ("conversation_id","created_at" DESC NULLS LAST,"id" DESC NULLS LAST);
+;
+insert into botsdk.__migrations (feature, migration) values ('core', '20261208100054_grey_cannonball');
+commit;
+
 -- notes/0001_note
 begin;
 create table botsdk.test_note (id text primary key, bot_id uuid references botsdk.bot(id) on delete cascade)

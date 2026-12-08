@@ -5,9 +5,10 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect } from "react";
 
 import { type BotSdkOrpc, useChatAdapter } from "../provider";
-import { browserTimeZone } from "./bot-turn";
+import { browserTimeZone, sendWasRefused } from "./bot-turn";
 import { inOrder, safetyFetchMs } from "./bot-sync";
 import { useItemActions } from "./turn-list";
+import { useThreadHistory } from "./thread-history";
 
 /*
  * A Room (spec #1055): the thread the user shares with several of their Bots, read with
@@ -18,6 +19,7 @@ const running = new WeakMap<
   QueryClient,
   Map<string, { promise?: Promise<void>; again: boolean }>
 >();
+const uncertainSends = new WeakMap<QueryClient, Map<string, string>>();
 
 /**
  * Fetches Room `conversationId`'s changes after the cached `rooms.get`'s `lastSeq` and applies its
@@ -115,7 +117,13 @@ export function useRooms() {
 export function useRoom(conversationId: string) {
   const { orpc, eventsUrl } = useChatAdapter();
   const queryClient = useQueryClient();
-  const thread = useQuery(orpc.rooms.get.queryOptions({ input: { conversationId } }));
+  const thread = useQuery({
+    ...orpc.rooms.get.queryOptions({ input: { conversationId } }),
+    queryFn: ({ signal }) => orpc.rooms.get.call({ conversationId, page: {} }, { signal }),
+  });
+  const history = useThreadHistory(conversationId, thread.data, (before) =>
+    orpc.rooms.get.call({ conversationId, page: { before } }),
+  );
 
   useEffect(() => {
     const sync = () => void syncRoom(queryClient, orpc, conversationId);
@@ -163,9 +171,12 @@ export function useRoom(conversationId: string) {
 
   const sending = useMutation(
     orpc.rooms.send.mutationOptions({
-      onSuccess: (sent) => {
+      onSuccess: async (sent, input) => {
+        const { conversationId } = input;
+        const queryKey = orpc.rooms.get.queryKey({ input: { conversationId } });
+        await queryClient.cancelQueries({ queryKey });
         queryClient.setQueryData(
-          orpc.rooms.get.queryKey({ input: { conversationId } }),
+          queryKey,
           (loaded) =>
             loaded && {
               ...loaded,
@@ -173,6 +184,7 @@ export function useRoom(conversationId: string) {
             },
         );
         void queryClient.invalidateQueries({ queryKey: orpc.rooms.list.queryKey() });
+        void syncRoom(queryClient, orpc, conversationId);
       },
     }),
   );
@@ -185,10 +197,31 @@ export function useRoom(conversationId: string) {
 
   return {
     room: thread.data?.room,
-    messages: thread.data?.messages ?? [],
+    messages: history.messages,
+    older: history.older,
+    loadEarlier: history.loadEarlier,
+    loadingEarlier: history.loadingEarlier,
     error: thread.error,
-    send: (text: string) =>
-      sending.mutateAsync({ conversationId, id: uuidv7(), text, timeZone: browserTimeZone() }),
+    send: async (text: string) => {
+      let pending = uncertainSends.get(queryClient);
+      if (!pending) uncertainSends.set(queryClient, (pending = new Map()));
+      const key = JSON.stringify([conversationId, text]);
+      const id = pending.get(key) ?? uuidv7();
+      pending.set(key, id);
+      try {
+        const sent = await sending.mutateAsync({
+          conversationId,
+          id,
+          text,
+          timeZone: browserTimeZone(),
+        });
+        pending.delete(key);
+        return sent;
+      } catch (error) {
+        if (sendWasRefused(error)) pending.delete(key);
+        throw error;
+      }
+    },
     sending: sending.isPending,
     /** A member works or has a Message queued: the composer's Stop ends them all. */
     working: (thread.data?.room.members ?? []).some(

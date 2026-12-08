@@ -61,6 +61,11 @@ function notes(migrations: readonly Migration[] = [createNote]) {
   return defineFeature({ id: "notes", schema: { tables: { note }, migrations } });
 }
 
+const coreJournal = migrationsOf(migrationParts[0].folder).map(({ name }) => ({
+  feature: "core",
+  migration: name,
+}));
+
 /** The journal's rows, as each part's migration names, in the order they were applied. */
 function journal(url: string) {
   return rows<{ feature: string; migration: string }>(
@@ -197,35 +202,7 @@ describe("chat.migrate()", () => {
     ]);
 
     // The baseline and the migrations after it, journaled in the SDK's own schema under the core.
-    expect(await journal(url)).toEqual([
-      { feature: "core", migration: "20261026182921_botsdk_baseline" },
-      { feature: "core", migration: "20261029113355_approval_rules" },
-      { feature: "core", migration: "20261029163647_tasks_view" },
-      { feature: "core", migration: "20261029212409_routine_times" },
-      { feature: "core", migration: "20261029220925_notification_settings" },
-      { feature: "core", migration: "20261029222631_read_only_routines" },
-      { feature: "core", migration: "20261029232026_push_subscription" },
-      { feature: "core", migration: "20261030065703_channel_account" },
-      { feature: "core", migration: "20261030075650_linked_identity" },
-      { feature: "core", migration: "20261030100046_trigger_channel_text" },
-      { feature: "core", migration: "20261030111914_route_telegram" },
-      { feature: "core", migration: "20261030145922_rooms_keys" },
-      { feature: "core", migration: "20261030154041_room_members" },
-      { feature: "core", migration: "20261030171013_trigger_hops" },
-      { feature: "core", migration: "20261101163206_skinny_lady_ursula" },
-      { feature: "core", migration: "20261102112338_assignments" },
-      { feature: "core", migration: "20261102153200_assignment_children" },
-      { feature: "core", migration: "20261102161247_conscious_sauron" },
-      { feature: "core", migration: "20261102163444_assignment_budget" },
-      { feature: "core", migration: "20261102174501_demonic_marrow" },
-      { feature: "core", migration: "20261102190646_curly_steve_rogers" },
-      { feature: "core", migration: "20261104053029_customer_memory_usage" },
-      { feature: "core", migration: "20261104135900_pages" },
-      { feature: "core", migration: "20261105120135_channel_account_optional_bot" },
-      { feature: "core", migration: "20261110011610_trigger_from_untrusted" },
-      { feature: "core", migration: "20261118094916_drop_representative" },
-      { feature: "core", migration: "20261118115121_drop_mcp_connection" },
-    ]);
+    expect(await journal(url)).toEqual([...coreJournal]);
     // Images and PDFs are already compressed, so the bytes are kept out of line uncompressed.
     expect(
       await rows(
@@ -260,35 +237,7 @@ describe("chat.migrate()", () => {
 
     await chatFor(url).migrate();
 
-    expect(await journal(url)).toEqual([
-      { feature: "core", migration: "20261026182921_botsdk_baseline" },
-      { feature: "core", migration: "20261029113355_approval_rules" },
-      { feature: "core", migration: "20261029163647_tasks_view" },
-      { feature: "core", migration: "20261029212409_routine_times" },
-      { feature: "core", migration: "20261029220925_notification_settings" },
-      { feature: "core", migration: "20261029222631_read_only_routines" },
-      { feature: "core", migration: "20261029232026_push_subscription" },
-      { feature: "core", migration: "20261030065703_channel_account" },
-      { feature: "core", migration: "20261030075650_linked_identity" },
-      { feature: "core", migration: "20261030100046_trigger_channel_text" },
-      { feature: "core", migration: "20261030111914_route_telegram" },
-      { feature: "core", migration: "20261030145922_rooms_keys" },
-      { feature: "core", migration: "20261030154041_room_members" },
-      { feature: "core", migration: "20261030171013_trigger_hops" },
-      { feature: "core", migration: "20261101163206_skinny_lady_ursula" },
-      { feature: "core", migration: "20261102112338_assignments" },
-      { feature: "core", migration: "20261102153200_assignment_children" },
-      { feature: "core", migration: "20261102161247_conscious_sauron" },
-      { feature: "core", migration: "20261102163444_assignment_budget" },
-      { feature: "core", migration: "20261102174501_demonic_marrow" },
-      { feature: "core", migration: "20261102190646_curly_steve_rogers" },
-      { feature: "core", migration: "20261104053029_customer_memory_usage" },
-      { feature: "core", migration: "20261104135900_pages" },
-      { feature: "core", migration: "20261105120135_channel_account_optional_bot" },
-      { feature: "core", migration: "20261110011610_trigger_from_untrusted" },
-      { feature: "core", migration: "20261118094916_drop_representative" },
-      { feature: "core", migration: "20261118115121_drop_mcp_connection" },
-    ]);
+    expect(await journal(url)).toEqual([...coreJournal]);
     expect(
       await rows(url, "update botsdk.bot_review set state = 'pending' returning state, expires_at"),
     ).toEqual([{ state: "pending", expires_at: null }]);
@@ -549,33 +498,7 @@ describe("chat.migrate()", () => {
     // The mcp feature has no tables: the Host holds its Connections' tokens (ADR 0037).
     expect(await tablesOf(url)).toEqual([...coreTables, "test_note"].sort());
     expect(await journal(url)).toEqual([
-      { feature: "core", migration: "20261026182921_botsdk_baseline" },
-      { feature: "core", migration: "20261029113355_approval_rules" },
-      { feature: "core", migration: "20261029163647_tasks_view" },
-      { feature: "core", migration: "20261029212409_routine_times" },
-      { feature: "core", migration: "20261029220925_notification_settings" },
-      { feature: "core", migration: "20261029222631_read_only_routines" },
-      { feature: "core", migration: "20261029232026_push_subscription" },
-      { feature: "core", migration: "20261030065703_channel_account" },
-      { feature: "core", migration: "20261030075650_linked_identity" },
-      { feature: "core", migration: "20261030100046_trigger_channel_text" },
-      { feature: "core", migration: "20261030111914_route_telegram" },
-      { feature: "core", migration: "20261030145922_rooms_keys" },
-      { feature: "core", migration: "20261030154041_room_members" },
-      { feature: "core", migration: "20261030171013_trigger_hops" },
-      { feature: "core", migration: "20261101163206_skinny_lady_ursula" },
-      { feature: "core", migration: "20261102112338_assignments" },
-      { feature: "core", migration: "20261102153200_assignment_children" },
-      { feature: "core", migration: "20261102161247_conscious_sauron" },
-      { feature: "core", migration: "20261102163444_assignment_budget" },
-      { feature: "core", migration: "20261102174501_demonic_marrow" },
-      { feature: "core", migration: "20261102190646_curly_steve_rogers" },
-      { feature: "core", migration: "20261104053029_customer_memory_usage" },
-      { feature: "core", migration: "20261104135900_pages" },
-      { feature: "core", migration: "20261105120135_channel_account_optional_bot" },
-      { feature: "core", migration: "20261110011610_trigger_from_untrusted" },
-      { feature: "core", migration: "20261118094916_drop_representative" },
-      { feature: "core", migration: "20261118115121_drop_mcp_connection" },
+      ...coreJournal,
       { feature: "notes", migration: "0001_note" },
     ]);
   });
@@ -592,33 +515,7 @@ describe("chat.migrate()", () => {
       core,
     );
     expect(await journal(url)).toEqual([
-      { feature: "core", migration: "20261026182921_botsdk_baseline" },
-      { feature: "core", migration: "20261029113355_approval_rules" },
-      { feature: "core", migration: "20261029163647_tasks_view" },
-      { feature: "core", migration: "20261029212409_routine_times" },
-      { feature: "core", migration: "20261029220925_notification_settings" },
-      { feature: "core", migration: "20261029222631_read_only_routines" },
-      { feature: "core", migration: "20261029232026_push_subscription" },
-      { feature: "core", migration: "20261030065703_channel_account" },
-      { feature: "core", migration: "20261030075650_linked_identity" },
-      { feature: "core", migration: "20261030100046_trigger_channel_text" },
-      { feature: "core", migration: "20261030111914_route_telegram" },
-      { feature: "core", migration: "20261030145922_rooms_keys" },
-      { feature: "core", migration: "20261030154041_room_members" },
-      { feature: "core", migration: "20261030171013_trigger_hops" },
-      { feature: "core", migration: "20261101163206_skinny_lady_ursula" },
-      { feature: "core", migration: "20261102112338_assignments" },
-      { feature: "core", migration: "20261102153200_assignment_children" },
-      { feature: "core", migration: "20261102161247_conscious_sauron" },
-      { feature: "core", migration: "20261102163444_assignment_budget" },
-      { feature: "core", migration: "20261102174501_demonic_marrow" },
-      { feature: "core", migration: "20261102190646_curly_steve_rogers" },
-      { feature: "core", migration: "20261104053029_customer_memory_usage" },
-      { feature: "core", migration: "20261104135900_pages" },
-      { feature: "core", migration: "20261105120135_channel_account_optional_bot" },
-      { feature: "core", migration: "20261110011610_trigger_from_untrusted" },
-      { feature: "core", migration: "20261118094916_drop_representative" },
-      { feature: "core", migration: "20261118115121_drop_mcp_connection" },
+      ...coreJournal,
       { feature: "notes", migration: "0001_note" },
       { feature: "notes", migration: "0002_note_text" },
     ]);
@@ -740,33 +637,7 @@ describe("chat.migrate()", () => {
     await expect(Promise.all([chat.migrate(), chat.migrate()])).resolves.toBeDefined();
 
     expect(await journal(url)).toEqual([
-      { feature: "core", migration: "20261026182921_botsdk_baseline" },
-      { feature: "core", migration: "20261029113355_approval_rules" },
-      { feature: "core", migration: "20261029163647_tasks_view" },
-      { feature: "core", migration: "20261029212409_routine_times" },
-      { feature: "core", migration: "20261029220925_notification_settings" },
-      { feature: "core", migration: "20261029222631_read_only_routines" },
-      { feature: "core", migration: "20261029232026_push_subscription" },
-      { feature: "core", migration: "20261030065703_channel_account" },
-      { feature: "core", migration: "20261030075650_linked_identity" },
-      { feature: "core", migration: "20261030100046_trigger_channel_text" },
-      { feature: "core", migration: "20261030111914_route_telegram" },
-      { feature: "core", migration: "20261030145922_rooms_keys" },
-      { feature: "core", migration: "20261030154041_room_members" },
-      { feature: "core", migration: "20261030171013_trigger_hops" },
-      { feature: "core", migration: "20261101163206_skinny_lady_ursula" },
-      { feature: "core", migration: "20261102112338_assignments" },
-      { feature: "core", migration: "20261102153200_assignment_children" },
-      { feature: "core", migration: "20261102161247_conscious_sauron" },
-      { feature: "core", migration: "20261102163444_assignment_budget" },
-      { feature: "core", migration: "20261102174501_demonic_marrow" },
-      { feature: "core", migration: "20261102190646_curly_steve_rogers" },
-      { feature: "core", migration: "20261104053029_customer_memory_usage" },
-      { feature: "core", migration: "20261104135900_pages" },
-      { feature: "core", migration: "20261105120135_channel_account_optional_bot" },
-      { feature: "core", migration: "20261110011610_trigger_from_untrusted" },
-      { feature: "core", migration: "20261118094916_drop_representative" },
-      { feature: "core", migration: "20261118115121_drop_mcp_connection" },
+      ...coreJournal,
       { feature: "notes", migration: "0001_note" },
     ]);
   });

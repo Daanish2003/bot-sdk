@@ -18,9 +18,9 @@ export function ExportDataButton() {
         toast.error(t("settings.exportFailed"));
         return;
       }
-      const fileName = /filename="([^"]+)"/.exec(
-        response.headers.get("Content-Disposition") ?? "",
-      )![1]!;
+      const fileName =
+        /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ??
+        "botsdk-export.json";
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
       link.href = url;

@@ -1,7 +1,7 @@
 import type { HostTool } from "@botsdk/mcp";
 import { z } from "zod";
 
-import { googleApi } from "./google-api";
+import { googleApi, GoogleApiError } from "./google-api";
 
 // The Google Calendar Connection's tools (ADR 0037), over the Calendar REST API v3. There is no
 // delete. Reads need no approval; every write is Auto-reviewed (`connectionsOf`).
@@ -233,15 +233,35 @@ export function googleCalendarTools(fetch: typeof globalThis.fetch = globalThis.
         end: time,
       }),
       outputSchema: z.object({ event }),
-      execute: async (input, { accessToken, signal }) => ({
-        event: eventOf(
-          (await call(accessToken, eventUrl(input.calendarId, undefined, true), {
+      execute: async (input, { accessToken, signal }) => {
+        // Keep an address for the event even if Calendar commits it and the response is lost.
+        const id = crypto.randomUUID().replaceAll("-", "");
+        try {
+          const created = await call(accessToken, eventUrl(input.calendarId, undefined, true), {
             method: "POST",
-            body: googleFieldsOf(input),
+            body: { ...googleFieldsOf(input), id },
             signal,
-          })) as GoogleEvent,
-        ),
-      }),
+          });
+          return { event: eventOf(created as GoogleEvent) };
+        } catch (error) {
+          if (
+            signal?.aborted ||
+            (!(error instanceof TypeError) &&
+              !(error instanceof GoogleApiError && (error.status === 409 || error.status >= 500)))
+          )
+            throw error;
+          try {
+            const created = await call(accessToken, eventUrl(input.calendarId, id), { signal });
+            return { event: eventOf(created as GoogleEvent) };
+          } catch (lookupError) {
+            if (signal?.aborted) throw lookupError;
+            throw new Error(
+              `Calendar could not confirm event ${id}. Check the calendar for this event before trying to create it again.`,
+              { cause: lookupError },
+            );
+          }
+        }
+      },
     },
     {
       name: "update_event",

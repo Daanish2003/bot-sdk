@@ -233,6 +233,7 @@ export async function featureTools(
             () => execute(args, options as never),
             async () => {},
             needsApproval ? ((args ?? {}) as Record<string, unknown>) : undefined,
+            feature.connectorTools && tool.metadata?.readOnly !== true,
           ),
       } as AnyServerTool);
     }

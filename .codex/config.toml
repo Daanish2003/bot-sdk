@@ -1,3 +1,9 @@
+model_auto_compact_token_limit = 200000
+model_auto_compact_token_limit_scope = "total"
+
+# Limit the tool output retained in model context for each result.
+tool_output_token_limit = 2000
+
 [mcp_servers.better-auth]
 url = "https://mcp.better-auth.com/mcp"
 

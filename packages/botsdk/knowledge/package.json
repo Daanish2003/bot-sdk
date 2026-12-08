@@ -12,7 +12,13 @@
     "./server/knowledge-api": "./src/server/knowledge-api.ts",
     "./server/prompt": "./src/server/prompt.ts"
   },
+  "publishConfig": {
+    "access": "public",
+    "directory": "dist",
+    "linkDirectory": false
+  },
   "scripts": {
+    "prepack": "node ../../../scripts/package-botsdk.mjs",
     "check-types": "tsc --noEmit"
   },
   "dependencies": {

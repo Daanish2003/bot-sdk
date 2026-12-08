@@ -85,7 +85,7 @@ export function ModelPicker({
         <ChevronDownIcon />
       </PopoverTrigger>
       <PopoverContent className="flex w-80 flex-col">
-        <div className="flex items-center gap-2 border-b px-2.5">
+        <div className="flex items-center gap-2 border-b px-2.5 focus-within:ring-2 focus-within:ring-inset">
           <SearchIcon className="size-3.5 text-muted-foreground" />
           <input
             aria-label={t("shell.searchModels")}

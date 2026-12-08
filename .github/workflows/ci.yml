@@ -98,6 +98,9 @@ jobs:
       - name: Typecheck
         run: pnpm check-types
 
+      - name: Smoke test packaged Bot SDK
+        run: pnpm sdk:smoke
+
       # Every part's schema (the core's and each feature's, scripts/migration-parts.ts in
       # @ai-chat/test-support) must equal its last migration's snapshot, and its migrations.json its
       # migration folders (spec #439, #874):

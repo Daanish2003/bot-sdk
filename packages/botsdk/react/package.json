@@ -30,7 +30,13 @@
     "./provider": "./src/provider.tsx",
     "./rpc-error": "./src/rpc-error.ts"
   },
+  "publishConfig": {
+    "access": "public",
+    "directory": "dist",
+    "linkDirectory": false
+  },
   "scripts": {
+    "prepack": "node ../../../scripts/package-botsdk.mjs",
     "check-types": "tsc --noEmit"
   },
   "dependencies": {

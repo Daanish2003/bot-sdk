@@ -7,7 +7,7 @@ import type {
   BotTurnTrigger,
 } from "@botsdk/client/bot/turn";
 import type { BotSkillChange } from "@botsdk/client/skills/changes";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 
 import { botDemonstration, botTrigger, botTurn, usage } from "../../storage";
 import type { Database } from "../../storage";
@@ -28,8 +28,14 @@ export async function turnProvenance(
   botId: string,
   conversationId: string,
   messages: BotMessage[],
+  range: { from?: Date; until?: Date } = {},
 ): Promise<BotTurnProvenance[]> {
-  const ofThisThread = and(eq(botTurn.botId, botId), eq(botTurn.conversationId, conversationId));
+  const ofThisThread = and(
+    eq(botTurn.botId, botId),
+    eq(botTurn.conversationId, conversationId),
+    range.from && or(isNull(botTurn.endedAt), gte(botTurn.endedAt, range.from)),
+    range.until && lte(botTurn.startedAt, range.until),
+  );
   const [turns, triggers] = await Promise.all([
     db
       .select({
@@ -67,7 +73,12 @@ export async function turnProvenance(
       .where(ofThisThread)
       .orderBy(asc(botTrigger.receivedAt), asc(botTrigger.id)),
   ]);
-  const stepsOf = await turnSteps(db, userId, botId);
+  const stepsFrom = range.from && turns[0]?.startedAt;
+  const stepsUntil = range.until && turns.at(-1)?.endedAt;
+  const stepsOf =
+    turns.length > 0
+      ? await turnSteps(db, userId, botId, stepsFrom, stepsUntil ?? undefined)
+      : new Map();
   const triggersOf = new Map<string, BotTurnTrigger[]>();
   const draftedOf = new Map<string, BotSkillChange[]>();
   for (const trigger of triggers) {
@@ -117,8 +128,21 @@ async function turnSteps(
   db: Database,
   userId: string,
   botId: string,
+  from?: Date,
+  until?: Date,
 ): Promise<Map<string, BotTurnStep[]>> {
   const stepsOf = new Map<string, BotTurnStep[]>();
+  const forBot = and(eq(usage.userId, userId), eq(botTurn.botId, botId));
+  const joinTurn = eq(sql`${botTurn.id}::text`, usage.sourceId);
+  const preceding =
+    from &&
+    (await db
+      .select({ promptHashes: usage.promptHashes })
+      .from(usage)
+      .innerJoin(botTurn, joinTurn)
+      .where(and(forBot, eq(usage.kind, "turn"), lt(usage.createdAt, from)))
+      .orderBy(desc(usage.createdAt), desc(usage.id))
+      .limit(1));
   const rows = await db
     .select({
       id: usage.id,
@@ -131,16 +155,17 @@ async function turnSteps(
       promptHashes: usage.promptHashes,
     })
     .from(usage)
-    .innerJoin(botTurn, eq(sql`${botTurn.id}::text`, usage.sourceId))
+    .innerJoin(botTurn, joinTurn)
     .where(
       and(
-        eq(usage.userId, userId),
+        forBot,
         inArray(usage.kind, ["turn", "summary"]),
-        eq(botTurn.botId, botId),
+        from && gte(usage.createdAt, from),
+        until && lte(usage.createdAt, until),
       ),
     )
     .orderBy(asc(usage.createdAt), asc(usage.id));
-  let before: BotStepSection[] = [];
+  let before: Pick<BotStepSection, "name" | "hash">[] = preceding?.[0]?.promptHashes ?? [];
   for (const row of rows) {
     const hashes = row.promptHashes ?? [];
     const flagged = hashes.find((entry) => entry.changed);

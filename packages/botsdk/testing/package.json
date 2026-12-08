@@ -13,7 +13,13 @@
     "./fake-search-client": "./src/fake-search-client.ts",
     "./test-sdk": "./src/test-sdk.ts"
   },
+  "publishConfig": {
+    "access": "public",
+    "directory": "dist",
+    "linkDirectory": false
+  },
   "scripts": {
+    "prepack": "node ../../../scripts/package-botsdk.mjs",
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
