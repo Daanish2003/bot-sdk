@@ -10,7 +10,7 @@ import { postgres } from "@botsdk/bot/database";
 import { migrate as migrateBotSdk } from "@botsdk/bot/migrate";
 import { sdkFeatureMigrations } from "../scripts/migration-parts";
 
-const DEFAULT_TEST_DATABASE_URL = "postgresql://postgres:password@localhost:5432/ai-chat_test";
+const DEFAULT_TEST_DATABASE_URL = "postgresql://postgres:password@localhost:5433/ai-chat_test";
 
 // `setup.ts` repoints TEST_DATABASE_URL at the worker's database, and this module may be evaluated
 // again in the same worker, so the configured URL is kept in TEST_DATABASE_BASE_URL.
