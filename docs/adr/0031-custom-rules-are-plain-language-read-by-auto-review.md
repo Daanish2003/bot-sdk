@@ -32,7 +32,7 @@ The reviewer's built-in policy is the fallback for calls no rule covers. A rule 
 Decided on the Bot setup map (#1421), not yet built. It replaces "Rules belong to the user and apply to all their Bots" and the limit of 50 per user.
 
 - **Scope.** A rule is for all the user's Bots or for one of them. A Bot's rule reaches only that Bot and its Helpers, including in Rooms.
-- **Strictest still wins** across both scopes, so a Bot's rule can tighten what it may do but never loosen what an all-Bots rule restricts. The cost: "only this Bot may do X without asking" can't be said while an all-Bots rule asks first. Letting a Bot's rule replace the all-Bots one, as a Model rule does, was rejected for that reason in reverse: a narrow rule would silently undo a broad restriction.
+- **Strictest still wins** across both scopes, so a Bot's rule can tighten what it may do but never loosen what an all-Bots rule restricts. The cost: "only this Bot may do X without asking" can't be said while an all-Bots rule asks first. Letting a Bot's rule replace the all-Bots one, as a Model rule does, was rejected: a narrow rule could silently undo a broad restriction.
 - **Proposals.** A rule a Bot proposes applies only to that Bot unless the user widens it when approving.
 - **Limits.** At most 50 all-Bots rules and 50 per Bot. No attempt is made to detect that one rule overrides another.
 - A Bot reset keeps a Bot's rules; deleting the Bot removes them.
