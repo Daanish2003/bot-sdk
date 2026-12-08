@@ -1,5 +1,5 @@
 ---
-Status: accepted, amended by ADR 0029 (the plugin list becomes a Bot core plus features)
+Status: accepted, amended by ADR 0029 (the plugin list becomes a Bot core plus features), and below (a Bot can be limited to some Connections)
 ---
 
 # The platform is Bot-only: the assistant chat product goes, and the capabilities Bots can use move to plugins
@@ -34,3 +34,11 @@ This decision was charted in Wayfinder #781.
 - The channel email code (`plugins/channel/server/email-text.ts`) names attachments ("Attachments (not kept)") instead of keeping them. That changes: the owner's email attachments are kept as Attachments. ADR 0026 is marked amended.
 - `message_status` keeps an unused `awaiting_approval` value, because Postgres can't drop an enum value without rebuilding the type.
 - The Turns, Routines and Skills that `UserExport` leaves out today stay out of the export. Adding them is a later effort.
+
+## Amendment: a Bot can be limited to some Connections (2026-12-08, #1426)
+
+Decided on the Bot setup map (#1421), not yet built. Connections still belong to the user, but "shared by all their Bots" is now the default, not the only choice.
+
+- A Bot is set to **All Connections** (the default) or **Only selected**, where Connections added later stay off.
+- An excluded Connection's tools are hidden from that Bot and its Helpers from the next Turn, including in Routines and late Approvals.
+- It limits Connector tools and is **not a security wall**: the shared Computer, Secrets, or asking a Bot that has access can still reach the app. The screen says so, and Auto-review still applies. A real wall would need a Computer per Bot.
