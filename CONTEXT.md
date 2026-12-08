@@ -120,6 +120,14 @@ _Avoid_: Image generator, image Provider
 An always-on agent a user has: it runs on the server, wakes on Triggers, keeps its memory and Skills, and talks to the user only through the Messages it sends. It has one Conversation with the user and can work across others, such as Rooms. A user can have many Bots; they share the Profiles and one Computer.
 _Avoid_: Agent, assistant, persona
 
+**Instructions**:
+What the user writes about how one Bot should work. Only the user edits them, and they are never permission to act. They apply to every Turn that Bot runs but not to its Helpers, and give way to what the user asks in their latest Message.
+_Avoid_: System prompt, persona, custom prompt
+
+**Bot template**:
+A starting copy of a Bot's setup (Instructions, Model, Skills, Routines and Custom Rules), supplied by the Host or saved by the user from one of their Bots. A Bot made from it does not follow later changes to it, and its Routines still need the user's Approval.
+_Avoid_: Template (the Computer has one too), preset, blueprint
+
 **Turn**:
 One Bot working through a batch of what woke it, until it stops. It works on one batch at a time. In a 1:1 Conversation the user skips the line: a new Message interrupts the running Turn, which ends where it is and is followed by a new Turn that takes the Message with the first one's work in view; Stop ends it with nothing following until the user's next Message. What an interrupted or stopped Turn already sent stays sent. It can send any number of Messages, or none.
 Staying quiet means replying with no text; plain text the Bot writes never reaches the user, so the first time a Step ends in plain text the Turn takes one more Step with a note saying it was not delivered, unless no Step is left, when the Turn ends quiet.
@@ -179,7 +187,7 @@ The user holding one Bot still until they resume it: its Turn and Helpers stop, 
 _Avoid_: Suspend, sleep, disable
 
 **Bot reset**:
-The user giving one Bot a fresh start: it forgets its own Memory and drops its Routines, Check-ins, Helpers and pending Approvals, and its Conversation gets a reset mark at the end, so the Bot sees nothing from before it while the user can still scroll back. In a Room it leaves no mark for others to see; only that Bot stops seeing what was said there before. It keeps its Skills, its other files, the Assignments still open on it, which wake it afresh, and everything shared with the user's other Bots. It cannot be undone.
+The user giving one Bot a fresh start: it forgets its own Memory and drops its Routines, Check-ins, Helpers and pending Approvals, and its Conversation gets a reset mark at the end, so the Bot sees nothing from before it while the user can still scroll back. In a Room it leaves no mark for others to see; only that Bot stops seeing what was said there before. It keeps its Instructions, its Skills, its other files, the Assignments still open on it, which wake it afresh, and everything shared with the user's other Bots. It cannot be undone.
 _Avoid_: Wipe, delete, clear
 
 **Skill**:
@@ -203,7 +211,7 @@ A separate model's check of a Bot's risky tool call before it runs. Every shell 
 _Avoid_: Guardrail, moderation, safety check
 
 **Custom Rule**:
-A user's standing instruction, in their own words, for one kind of action their Bots might take, with one of four modes: do it without asking, do it only when the user asked for it, ask before doing it, or hand it off to the user. Auto-review reads it as the user's permission or restriction; the strictest matching rule wins, and none can make a Never-allowed action possible. It applies to all the user's Bots. The user writes it, or a Bot proposes it and it applies after the user's Approval.
+A user's standing instruction, in their own words, for one kind of action their Bots might take, with one of four modes: do it without asking, do it only when the user asked for it, ask before doing it, or hand it off to the user. Auto-review reads it as the user's permission or restriction; the strictest matching rule wins, and none can make a Never-allowed action possible. It applies to all the user's Bots, or to one of them; a Bot's rule can tighten what it may do but never loosen it. The user writes it, or a Bot proposes it and it applies after the user's Approval.
 _Avoid_: Policy, permission rule, allowlist
 
 **Never-allowed action**:
