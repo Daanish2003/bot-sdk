@@ -34,9 +34,6 @@ import type { BotSdkContext, Transaction, UserDeleteHooks } from "../../plugin";
 /** The `kind` of every Bot's Conversation: the plugin's id. */
 export const botKind = "bot";
 
-/** The 1:1 change log distinguishes a rename from other Bot changes. */
-export const botRenameChange = "bot_rename";
-
 const botColumns = {
   id: bot.id,
   name: bot.name,

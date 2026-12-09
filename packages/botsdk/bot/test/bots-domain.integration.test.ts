@@ -1,7 +1,9 @@
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { recordChange, retainedChanges } from "../src/chat/change-log";
 import { createMemoryPubSub, type PubSub } from "../src/chat/pubsub";
+import { defineFeature } from "../src/feature";
 import { bot } from "../src/storage";
 import { uuidv7 } from "../src/lib/uuidv7";
 import { saveCredentials } from "../src/models/internal";
@@ -143,6 +145,65 @@ describe("renaming a Bot (#1438)", () => {
     expect(newest).toContain("[What changed since your prompt was built]");
     expect(newest).toContain('Your name changed to "Guide"');
   }, 30_000);
+
+  it.each([false, true])(
+    "announces an aged-out rename (another rename during Prompt start: %s)",
+    async (renameDuringPrompt) => {
+      const replies = createFakeAdapter({
+        rounds: [
+          round(toolCall({ name: "send_to_user", input: { text: "Hello", endTurn: true } })),
+        ],
+      });
+      let now = new Date();
+      let rename: ((startedAt: Date) => Promise<unknown>) | undefined;
+      const renameWhileBuildingPrompt = defineFeature({
+        id: "rename-during-prompt",
+        prompt: async ({ startedAt }) => {
+          await rename?.(startedAt);
+          return null;
+        },
+      });
+      const { deps } = await botSdk({
+        adapterFor: () => replies.adapter,
+        clock: () => now,
+        features: renameDuringPrompt ? [renameWhileBuildingPrompt] : [],
+      });
+      const { userId, client } = await aUser(deps);
+      const { id: botId } = await deps.bots.create({ userId, name: "Scout", model });
+      const { conversationId, lastSeq } = await deps.bots.get({ userId, botId });
+      await client.bots.update({ botId, name: "Guide" });
+      const renameSeq = lastSeq + 1;
+      const db = getTestDb();
+
+      await db.transaction(async (tx) => {
+        for (let i = 0; i < retainedChanges; i++) {
+          await recordChange(tx, conversationId, { kind: "bot", refId: botId, at: deps.clock() });
+        }
+      });
+
+      expect(await client.conversations.changes({ conversationId, since: lastSeq })).toMatchObject({
+        reload: true,
+      });
+      expect(
+        await client.conversations.changes({ conversationId, since: renameSeq }),
+      ).toMatchObject({
+        reload: false,
+        changes: Array.from({ length: retainedChanges }, (_, i) => ({ seq: renameSeq + i + 1 })),
+      });
+
+      rename = (startedAt) => {
+        now = new Date(startedAt.getTime() + 1);
+        return client.bots.update({ botId, name: "Navigator" });
+      };
+      const saved = await deps.bots.send({ userId, botId, id: uuidv7(), text: "Hi" });
+      for await (const event of followSaved(db, saved)) void event;
+
+      const newest = replies.calls.filter(isTurnCall).at(-1)?.messages.at(-1)?.content;
+      expect(newest).toContain("[What changed since your prompt was built]");
+      expect(newest).toContain('Your name changed to "Guide"');
+    },
+    30_000,
+  );
 
   it("publishes the changed Bot in its thread and Room change logs", async () => {
     const deps = createTestSdk();

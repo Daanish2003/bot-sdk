@@ -82,7 +82,6 @@ export {
   computerRebuildSeenAt,
   controlOf,
   controlParts,
-  botRenameChange,
   createBot,
   renameBot,
   exportBots,
@@ -110,3 +109,4 @@ export {
   knownZone,
   timeNotice,
 } from "@botsdk/client/bot/time-zone";
+export { botRenameChange } from "../../chat/change-log";

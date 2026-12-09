@@ -7,7 +7,8 @@ import { conversation } from "./schema";
  * One change to what a Conversation's thread shows (ADR 0026): its `seq` is the Conversation's
  * `last_seq` at the change, bumped under the Conversation's row lock in the change's transaction,
  * so a Conversation's changes commit in seq order with no gaps. Only the newest
- * `retainedChanges` per Conversation are kept.
+ * `retainedChanges` per Conversation are replayable. The latest Bot rename can be kept longer
+ * for Prompt start.
  */
 export const conversationChange = botsdkSchema.table(
   "conversation_change",

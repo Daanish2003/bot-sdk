@@ -18,9 +18,9 @@ Every change to what the Bot thread shows now gets a **sequence number**:
 - a Turn's status
 - a Rich control's state
 
-The number comes from one counter per Conversation, `conversation.last_seq`, bumped under the Conversation's row lock in the same transaction as the change. Each change also writes a row `(conversation_id, seq, kind, ref_id, at)` to `chat.conversation_change`, which keeps the last 500 per Conversation.
+The number comes from one counter per Conversation, `conversation.last_seq`, bumped under the Conversation's row lock in the same transaction as the change. Each change also writes a row `(conversation_id, seq, kind, ref_id, at)` to `chat.conversation_change`, which keeps the last 500 per Conversation for replay. The latest Bot rename can outlive that window so a fresh Prompt start can still surface its Change note on the next Turn.
 
-The PubSub of ADR 0006 carries only the data-less `changed` hint on `conversation:<id>`, which reaches the browser over the SSE `/events` route. On a hint, on (re)connect and on focus, a tab fetches the changes after its cursor and applies them in order. A cursor older than the log, or a first number that isn't the next one, gets a full reload. A tab with a running Turn also fetches every 30 seconds, because PubSub is at-most-once and a lost last hint would otherwise leave "Working…" up. The lecture is silent on that fallback, so this is a recorded deviation.
+The PubSub of ADR 0006 carries only the data-less `changed` hint on `conversation:<id>`, which reaches the browser over the SSE `/events` route. On a hint, on (re)connect and on focus, a tab fetches the changes after its cursor and applies them in order. A cursor that has missed a change outside the replay window, or a first number that isn't the next one, gets a full reload. A tab with a running Turn also fetches every 30 seconds, because PubSub is at-most-once and a lost last hint would otherwise leave "Working…" up. The lecture is silent on that fallback, so this is a recorded deviation.
 
 This amends ADR 0006 for Bot Conversations: PubSub stays the control-signal seam, but a Bot app never takes data from it. `RunStreams` stays the assistant's.
 

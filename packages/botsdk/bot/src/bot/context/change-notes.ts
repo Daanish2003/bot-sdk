@@ -1,13 +1,12 @@
 import type { ModelMessage } from "@tanstack/ai";
-import { and, desc, eq, gte, isNotNull, lt, lte, notExists } from "drizzle-orm";
+import { and, eq, gte, isNotNull, lt, notExists } from "drizzle-orm";
 
-import { bot, botPromptStart, botTurn, conversationChange } from "../../storage";
+import { bot, botPromptStart, botTurn } from "../../storage";
 import type { Database, PromptStartTool } from "../../storage";
 import type { Transaction } from "../../plugin";
 import type { FeatureSection } from "./features";
 import { canonicalJson, firstMessageSection, sha256 } from "../agent-loop";
 import { listedToolNames } from "./prompt-start";
-import { botRenameChange } from "../conversation";
 import type { ContextTurn } from "./context";
 import { customRulesHeader } from "../safety";
 import { createRoutineToolName, deleteRoutineToolName, updateRoutineToolName } from "../routines";
@@ -43,7 +42,7 @@ export type EarlierTurn = {
  * tools.
  */
 export type CurrentState = {
-  turn: Pick<ContextTurn, "botId" | "botName" | "conversationId" | "startedAt">;
+  turn: Pick<ContextTurn, "botId" | "botName" | "conversationId" | "startedAt" | "renamedAt">;
   /**
    * The enabled features' sections and their Change notes (spec #871). Each feature computes its
    * notes from its section in the Prompt start and the notes told since, so they are told as given.
@@ -342,20 +341,7 @@ async function pendingRename(
   db: Database | Transaction,
   turn: CurrentState["turn"],
 ): Promise<boolean> {
-  const [latest] = await db
-    .select({ at: conversationChange.at })
-    .from(conversationChange)
-    .innerJoin(bot, eq(bot.conversationId, conversationChange.conversationId))
-    .where(
-      and(
-        eq(bot.id, turn.botId),
-        eq(conversationChange.kind, botRenameChange),
-        lte(conversationChange.at, turn.startedAt),
-      ),
-    )
-    .orderBy(desc(conversationChange.seq))
-    .limit(1);
-  if (!latest) return false;
+  if (!turn.renamedAt) return false;
   const [unheard] = await db
     .select({ id: bot.id })
     .from(bot)
@@ -370,7 +356,7 @@ async function pendingRename(
               and(
                 eq(botTurn.botId, turn.botId),
                 eq(botTurn.conversationId, turn.conversationId),
-                gte(botTurn.startedAt, latest.at),
+                gte(botTurn.startedAt, turn.renamedAt),
                 lt(botTurn.startedAt, turn.startedAt),
                 isNotNull(botTurn.input),
               ),

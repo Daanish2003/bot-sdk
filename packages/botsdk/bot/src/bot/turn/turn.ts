@@ -3,11 +3,19 @@ import { maxFilesPerMessage, type SentFile } from "@botsdk/client/bot/files";
 import { mentionedInMessage } from "@botsdk/client/message-format";
 import type { BotMessage, TurnStatus } from "@botsdk/client/bot/turn";
 import type { ModelMessage } from "@tanstack/ai";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { botRenameChange } from "../../chat/change-log";
 import { appendMessage } from "../../chat/message-tree";
-import { bot, botRoomMember, botTrigger, botTurn, message } from "../../storage";
+import {
+  bot,
+  botRoomMember,
+  botTrigger,
+  botTurn,
+  conversationChange,
+  message,
+} from "../../storage";
 import type { Database } from "../../storage";
 import type { BotSdkContext, Transaction } from "../../plugin";
 import { rpcError } from "../../rpc-error";
@@ -562,6 +570,19 @@ async function turnFacts(
   db: Database | Transaction,
   turnId: string,
 ): Promise<(TurnFacts & { status: string }) | undefined> {
+  // Read the rename with the name so a later rename can't prune it while this Turn builds its prompt.
+  const latestRename = db
+    .select({ at: conversationChange.at })
+    .from(conversationChange)
+    .where(
+      and(
+        eq(conversationChange.conversationId, bot.conversationId),
+        eq(conversationChange.kind, botRenameChange),
+        lte(conversationChange.at, botTurn.startedAt),
+      ),
+    )
+    .orderBy(desc(conversationChange.seq))
+    .limit(1);
   const [row] = await db
     .select({
       status: botTurn.status,
@@ -569,6 +590,7 @@ async function turnFacts(
       botId: botTurn.botId,
       startedAt: botTurn.startedAt,
       botName: bot.name,
+      renamedAt: sql`(${latestRename})`.mapWith(conversationChange.at),
       jobId: botTurn.jobId,
       userId: bot.userId,
       conversationId: botTurn.conversationId,

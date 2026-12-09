@@ -232,7 +232,11 @@ export type TodoItem = {
 };
 
 /** The Turn a context is built for. */
-export type ContextTurn = CatalogueTurn & { startedAt: Date; botName: string };
+export type ContextTurn = CatalogueTurn & {
+  startedAt: Date;
+  botName: string;
+  renamedAt?: Date | null;
+};
 
 /**
  * How a context reads what can change between Turns, once: the Bot's Routines, the enabled
