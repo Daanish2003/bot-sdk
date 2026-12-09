@@ -232,7 +232,7 @@ export type TodoItem = {
 };
 
 /** The Turn a context is built for. */
-export type ContextTurn = CatalogueTurn & { startedAt: Date };
+export type ContextTurn = CatalogueTurn & { startedAt: Date; botName: string };
 
 /**
  * How a context reads what can change between Turns, once: the Bot's Routines, the enabled
@@ -307,6 +307,7 @@ export async function build(
   const withComputer = Boolean(deps.computer);
   const parts = (now: Date): PromptStartParts =>
     startParts(turn, now, {
+      botName: turn.botName,
       tools: tools.tools,
       withComputer,
       withConnectors: hasConnectorFeature(deps),
@@ -337,6 +338,7 @@ export async function build(
       // What changed since the Prompt start, from what this Turn read: the features' sections and
       // the Routines as recorded, and the live tools.
       const changeNotes = await changeNotesFor(db, id, seenSince, {
+        turn,
         features,
         routines,
         customRules,
@@ -762,6 +764,7 @@ function startParts(
   turn: PromptStartParts["turn"],
   now: Date,
   {
+    botName,
     tools,
     withComputer,
     withConnectors,
@@ -769,6 +772,7 @@ function startParts(
     routines,
     customRules,
   }: {
+    botName: string;
     tools: AnyServerTool[];
     withComputer: boolean;
     /** Whether the Host installs `mcp`, which puts connectors in the ladder. */
@@ -783,6 +787,7 @@ function startParts(
   return {
     turn,
     now,
+    botName,
     system: [
       { name: "rules", text: rules! },
       ...(computerBlock ? [{ name: "computer", text: computerBlock }] : []),

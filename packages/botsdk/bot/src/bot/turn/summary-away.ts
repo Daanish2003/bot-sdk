@@ -165,6 +165,8 @@ async function summarizeAway(deps: BotSdkContext, botId: string, ctx: JobContext
     await lockConversation(tx, seen.conversationId);
     if (await turnedSince(tx, botId, seen)) return null;
     const now = deps.clock();
+    const [owner] = await tx.select({ name: bot.name }).from(bot).where(eq(bot.id, botId));
+    if (!owner) return null;
     // The Bot's context as a Turn starting now reads it, through the same `build`: the Routines
     // read in `tx`, and the tools built only for their definitions. The Connector tools are listed
     // by a Turn, never here: the next Turn notes them as added.
@@ -174,6 +176,7 @@ async function summarizeAway(deps: BotSdkContext, botId: string, ctx: JobContext
       userId: seen.userId,
       conversationId: seen.conversationId,
       model: seen.model,
+      botName: owner.name,
       startedAt: now,
     };
     const context = await build(deps, turn, {

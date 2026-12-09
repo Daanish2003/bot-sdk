@@ -11,7 +11,7 @@ import {
   sendMarker,
 } from "./support/fake-ollama";
 import { appWebHost } from "./host";
-import { signInAsSeededUserWithModel } from "./helpers";
+import { createBot, signInAsSeededUserWithModel } from "./helpers";
 
 test("a Bot replies in a bubble, then stays quiet and shows Seen ✓", async ({ page }) => {
   await signInAsSeededUserWithModel(page);
@@ -226,3 +226,35 @@ test("/ lands on /bots", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/bots$/);
 });
+
+for (const width of [1440, 390]) {
+  test(`a Bot can be renamed in General settings at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signInAsSeededUserWithModel(page);
+    await createBot(page, "Scout");
+    const settings = page.getByRole("button", { name: "Bot settings" });
+    await settings.click();
+
+    const panel = page.getByRole("complementary", { name: "Bot settings" });
+    const general = panel.getByRole("button", { name: "General" });
+    const name = panel.getByRole("textbox", { name: "Name" });
+    await expect(name).toHaveValue("Scout");
+    await expect(
+      panel.getByText(/email address and Telegram bot name.*stay the same/i),
+    ).toBeVisible();
+    const bounds = await panel.boundingBox();
+    expect(bounds?.width).toBe(width === 390 ? width : 384);
+    if (width === 1440) await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
+
+    await general.click();
+    await expect(name).toBeHidden();
+    await general.click();
+    await name.fill("Guide");
+    await panel.getByRole("button", { name: "Save" }).click();
+    await expect(panel.getByText("Guide", { exact: true })).toBeVisible();
+    await panel.getByRole("button", { name: "Close settings" }).click();
+    await expect(panel).toBeHidden();
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Guide", exact: true })).toBeVisible();
+  });
+}

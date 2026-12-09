@@ -5,12 +5,13 @@ import type { SentFile } from "@botsdk/client/bot/files";
 import { isLiveHelper } from "@botsdk/client/bot/helper";
 import { isApproval } from "@botsdk/client/bot/rich-control";
 import type { BotTurnProvenance } from "@botsdk/client/bot/turn";
-import { SendIcon } from "lucide-react";
+import { SendIcon, Settings2Icon } from "lucide-react";
 import {
   type FormEvent,
   Fragment,
   type KeyboardEvent,
   type ReactNode,
+  useId,
   useRef,
   useState,
 } from "react";
@@ -36,6 +37,7 @@ import { useBotSecrets } from "@botsdk/react/bot/secrets";
 import { useCacheWarming } from "@botsdk/react/bot/warm";
 import { BackToBots } from "./back-to-bots";
 import { BotAvatar } from "./bot-avatar";
+import { BotSettingsPanel } from "./bot-settings-panel";
 import { BotMenu, PausedBadge, PausedBanner, ResetDivider } from "./bot-menu";
 import { BotActivity } from "./bot-activity";
 import { BotTurnLine } from "./bot-turn-line";
@@ -133,6 +135,13 @@ function BotConversationView({
   >([]);
   const uploads = useBotUploads();
   const [dragging, setDragging] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsId = useId();
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const closeSettings = () => {
+    setSettingsOpen(false);
+    requestAnimationFrame(() => settingsButton.current?.focus());
+  };
   const {
     bot,
     error,
@@ -420,10 +429,13 @@ function BotConversationView({
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) submit(event);
   };
 
-  return (
+  const conversation = (
     <section
       data-dragging={dragging || undefined}
-      className="flex min-h-0 min-w-0 flex-1 flex-col data-[dragging]:ring-2 data-[dragging]:ring-ring data-[dragging]:ring-inset"
+      className={cn(
+        "flex min-h-0 min-w-0 flex-1 flex-col data-[dragging]:ring-2 data-[dragging]:ring-ring data-[dragging]:ring-inset",
+        settingsOpen && "max-md:hidden",
+      )}
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
@@ -468,6 +480,19 @@ function BotConversationView({
             <SecretsPopover secrets={secrets} onDelete={removeSecret} acting={actingSecrets} />
           )}
           {headerEnd}
+          <Button
+            ref={settingsButton}
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t("bots.settings")}
+            title={t("bots.settings")}
+            aria-expanded={settingsOpen}
+            aria-controls={settingsOpen ? settingsId : undefined}
+            onClick={() => setSettingsOpen(!settingsOpen)}
+          >
+            <Settings2Icon />
+          </Button>
           <BotMenu
             name={bot.name}
             paused={paused}
@@ -743,6 +768,12 @@ function BotConversationView({
         </Button>
       </form>
     </section>
+  );
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1">
+      {conversation}
+      {settingsOpen && <BotSettingsPanel bot={bot} id={settingsId} close={closeSettings} />}
+    </div>
   );
 }
 

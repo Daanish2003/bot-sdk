@@ -208,6 +208,26 @@ describe("a Summary while the user is away", () => {
     ]);
   });
 
+  it("still announces a rename on the next Turn when an away Summary ran first", async () => {
+    const { fake, client, botId, send, runDue, advance } = await botWith({
+      rounds: [
+        reporting(120_000, say("Here's your week.", true)),
+        round(text(prose)),
+        say("I'm here.", true),
+      ],
+    });
+    await send("plan my week");
+    advance(minute);
+    await client.bots.update({ botId, name: "Guide" });
+    advance(10 * minute);
+    await runDue();
+    expect(await summariesOf(botId)).toHaveLength(1);
+
+    await send("hello again");
+
+    expect(messagesOf(fake.calls.at(-1)).at(-1)?.content).toContain('Your name changed to "Guide"');
+  });
+
   it("is keyed to the 1:1: a big Room Turn neither queues one nor cancels the 1:1's", async () => {
     const { fake, client, botId, send, runDue, advance } = await botWith({
       rounds: [

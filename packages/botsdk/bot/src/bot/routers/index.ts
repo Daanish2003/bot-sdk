@@ -24,6 +24,9 @@ const bots = os.bots.router({
   create: os.bots.create.handler(({ context, input }) =>
     context.sdk.bots.create({ ...input, userId: context.user.id }),
   ),
+  update: os.bots.update.handler(({ context, input }) =>
+    context.sdk.bots.update({ ...input, userId: context.user.id }),
+  ),
   list: os.bots.list.handler(({ context }) => context.sdk.bots.list({ userId: context.user.id })),
   get: os.bots.get.handler(({ context, input }) =>
     context.sdk.bots.get({ ...input, userId: context.user.id }),

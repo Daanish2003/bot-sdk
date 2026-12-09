@@ -123,6 +123,7 @@ const sectionOf = (name: string, text: string): PromptStartSection => ({
 export type PromptStartParts = {
   turn: { id: string; botId: string; conversationId: string; startedAt: Date };
   now: Date;
+  botName: string;
   /** The system blocks in their fixed order: rules, Computer, features, Skills, Routines, Custom Rules. */
   system: { name: string; text: string }[];
   /** The tools every call sends. */
@@ -205,11 +206,10 @@ export async function buildPromptStart(
   summary?: { id: string; text: string },
 ): Promise<string> {
   const { turn } = parts;
-  const [owner] = await tx.select({ name: bot.name }).from(bot).where(eq(bot.id, turn.botId));
   const tools = definitionsOf(parts.tools);
   const firstMessage = firstMessageOf({
     botId: turn.botId,
-    name: owner?.name ?? "",
+    name: parts.botName,
     zone: await userZoneAt(tx, turn),
     builtAt: parts.now,
     computer: parts.computer,
@@ -227,7 +227,7 @@ export async function buildPromptStart(
     tools,
     sections: [
       ...parts.system.map((block) => sectionOf(block.name, block.text)),
-      sectionOf(firstMessageSection, firstMessage),
+      { ...sectionOf(firstMessageSection, firstMessage), botName: parts.botName },
     ],
   });
   return id;

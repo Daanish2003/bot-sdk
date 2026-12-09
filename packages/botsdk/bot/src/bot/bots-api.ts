@@ -1,5 +1,6 @@
 import {
   createBotInput,
+  updateBotInput,
   botInput,
   botThreadInput,
   botStopInput,
@@ -10,16 +11,21 @@ import {
   resetBotInput,
 } from "@botsdk/client/bot/contract";
 
-import { lastSeqOf } from "../chat/change-log";
+import { lastSeqOf, recordChange } from "../chat/change-log";
 import type { BotSdkContext } from "../plugin";
 import { parseInput, rpcError, type WithUser } from "../rpc-error";
 import {
   botMessages,
   botMessagePage,
+  botRenameChange,
   createBot,
+  renameBot,
   findBot,
+  hintChanged,
   latestTurnStatus,
   listBots,
+  recordBotChange,
+  roomIdsOf,
   uploadBotFile,
   userTurnStatus,
 } from "./conversation";
@@ -27,7 +33,7 @@ import { turnProvenance } from "./safety";
 import { botSummaries, botWarmings, warmBot } from "./context";
 import { botTasks } from "./tasks";
 import { pauseBot, resetBot, resumeBot, sendToBot, stopBot } from "./turn";
-import { answerChoice, reactToMessage } from "./triggers";
+import { answerChoice, lockConversationSet, reactToMessage } from "./triggers";
 
 /*
  * The `bots` namespace's domain methods (spec #873): what a Host calls in-process, with the user's
@@ -54,6 +60,34 @@ export function botsApi(sdk: BotSdkContext) {
         );
       }
       return createBot(sdk.db, userId, input, sdk.clock());
+    },
+
+    /** Renames one of the user's Bots. */
+    update: async ({ userId, ...rest }: WithUser<typeof updateBotInput>) => {
+      const { botId, name } = parseInput(updateBotInput, rest);
+      const found = await findBot(sdk.db, userId, botId);
+      if (!found) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
+      const { conversationId } = found;
+      const { updated, conversations } = await sdk.db.transaction(async (tx) => {
+        // Take Conversation locks before changing the Bot row, as pause and reset do.
+        const conversations = await lockConversationSet(tx, async (db) => [
+          conversationId,
+          ...(await roomIdsOf(db, botId)),
+        ]);
+        const { updated, changed } = await renameBot(tx, userId, botId, name);
+        if (!changed) return { updated, conversations: [] };
+
+        const at = sdk.clock();
+        await recordChange(tx, conversationId, { kind: botRenameChange, refId: botId, at });
+        for (const id of conversations) {
+          if (id !== conversationId) {
+            await recordBotChange(tx, { conversationId: id }, "bot", botId, at);
+          }
+        }
+        return { updated, conversations };
+      });
+      await Promise.all(conversations.map((id) => hintChanged(sdk, id)));
+      return updated;
     },
 
     /** The user's Bots, the newest activity first, with their last sent Message and Turn status. */

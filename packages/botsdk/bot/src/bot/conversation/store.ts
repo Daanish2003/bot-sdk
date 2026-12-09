@@ -9,7 +9,7 @@ import {
 import type { BotMessage, BotTurnStatus } from "@botsdk/client/bot/turn";
 import { oneLine } from "@botsdk/client/message-format";
 import { searchTextOf } from "@botsdk/client/message-parts";
-import { and, asc, desc, eq, gte, inArray, isNull, lt, notExists, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, notExists, or, sql } from "drizzle-orm";
 
 import { deleteConversations } from "../../chat/delete-conversations";
 import {
@@ -26,12 +26,16 @@ import {
   type MessageRow,
 } from "../../storage";
 import type { Database } from "../../storage";
+import { rpcError } from "../../rpc-error";
 import { uuidv7 } from "../../lib/uuidv7";
 import { appendMessage } from "../../chat/message-tree";
 import type { BotSdkContext, Transaction, UserDeleteHooks } from "../../plugin";
 
 /** The `kind` of every Bot's Conversation: the plugin's id. */
 export const botKind = "bot";
+
+/** The 1:1 change log distinguishes a rename from other Bot changes. */
+export const botRenameChange = "bot_rename";
 
 const botColumns = {
   id: bot.id,
@@ -237,6 +241,8 @@ export async function createBot(
   now: Date,
 ): Promise<Bot> {
   return db.transaction(async (tx) => {
+    await lockBotNames(tx, userId);
+    await requireAvailableBotName(tx, userId, name);
     const conversationId = uuidv7();
     await tx.insert(conversation).values({ id: conversationId, userId, kind: botKind });
     const [row] = await tx
@@ -246,6 +252,48 @@ export async function createBot(
     if (!row) throw new Error("Inserting the Bot returned no row");
     return row;
   });
+}
+
+/** Serializes name checks and writes for a user for the duration of the transaction. */
+async function lockBotNames(tx: Transaction, userId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"bot_name:" + userId}, 0))`);
+}
+
+async function requireAvailableBotName(
+  tx: Transaction,
+  userId: string,
+  name: string,
+  exceptBotId?: string,
+): Promise<void> {
+  const bots = await tx
+    .select({ name: bot.name })
+    .from(bot)
+    .where(
+      and(eq(bot.userId, userId), exceptBotId === undefined ? undefined : ne(bot.id, exceptBotId)),
+    );
+  // Compare exactly as Room mentions do, including contextual lowercase in Unicode.
+  const lower = name.toLowerCase();
+  if (bots.some((other) => other.name.toLowerCase() === lower)) {
+    throw rpcError("CONFLICT", "error.botNameTaken", "You already have a Bot with that name");
+  }
+}
+
+/** Renames the user's Bot, keeping its Conversation and Channel accounts. */
+export async function renameBot(
+  tx: Transaction,
+  userId: string,
+  botId: string,
+  name: string,
+): Promise<{ updated: Bot; changed: boolean }> {
+  await lockBotNames(tx, userId);
+  const owned = and(eq(bot.userId, userId), eq(bot.id, botId));
+  const [current] = await tx.select(botColumns).from(bot).where(owned);
+  if (!current) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
+  if (current.name === name) return { updated: current, changed: false };
+  await requireAvailableBotName(tx, userId, name, botId);
+  const [updated] = await tx.update(bot).set({ name }).where(owned).returning(botColumns);
+  if (!updated) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
+  return { updated, changed: true };
 }
 
 /**

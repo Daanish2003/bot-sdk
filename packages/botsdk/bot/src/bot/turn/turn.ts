@@ -568,6 +568,7 @@ async function turnFacts(
       id: botTurn.id,
       botId: botTurn.botId,
       startedAt: botTurn.startedAt,
+      botName: bot.name,
       jobId: botTurn.jobId,
       userId: bot.userId,
       conversationId: botTurn.conversationId,

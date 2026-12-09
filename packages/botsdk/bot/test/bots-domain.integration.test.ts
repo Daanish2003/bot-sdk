@@ -1,9 +1,11 @@
+import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createMemoryPubSub, type PubSub } from "../src/chat/pubsub";
+import { bot } from "../src/storage";
 import { uuidv7 } from "../src/lib/uuidv7";
 import { saveCredentials } from "../src/models/internal";
-import { botSdk, stopBotRunners } from "@ai-chat/test-support/bot-turns";
+import { botSdk, isTurnCall, stopBotRunners } from "@ai-chat/test-support/bot-turns";
 import { createTestSdk } from "@ai-chat/test-support/deps";
 import { createFakeAdapter, round, toolCall } from "@botsdk/testing/fake-adapter";
 import { followSaved } from "@ai-chat/test-support/follow-send";
@@ -76,6 +78,186 @@ describe("sdk.bots, called in-process with a userId (#895)", () => {
       notFound,
     );
     expect(await deps.bots.list({ userId })).toEqual([]);
+  }, 30_000);
+});
+
+describe("renaming a Bot (#1438)", () => {
+  afterEach(stopBotRunners);
+
+  it("refuses names already in use, ignoring case and scoped to one user", async () => {
+    const deps = createTestSdk();
+    const { userId, client } = await aUser(deps);
+    const ada = await deps.bots.create({ userId, name: "Ada", model });
+    const scout = await client.bots.create({ name: "Scout", model });
+    const conflict = { code: "CONFLICT", data: { code: "error.botNameTaken" } };
+
+    await expect(deps.bots.create({ userId, name: "aDa", model })).rejects.toMatchObject(conflict);
+    await expect(client.bots.create({ name: "ADA", model })).rejects.toMatchObject(conflict);
+    await expect(deps.bots.update({ userId, botId: scout.id, name: "aDA" })).rejects.toMatchObject(
+      conflict,
+    );
+    await expect(client.bots.update({ botId: scout.id, name: "aDa" })).rejects.toMatchObject(
+      conflict,
+    );
+
+    const other = await aUser(deps);
+    await expect(other.client.bots.create({ name: "Ada", model })).resolves.toMatchObject({
+      name: "Ada",
+    });
+    await expect(other.client.bots.update({ botId: ada.id, name: "Stolen" })).rejects.toMatchObject(
+      { code: "NOT_FOUND" },
+    );
+    await expect(deps.bots.update({ userId, botId: ada.id, name: " ADA " })).resolves.toEqual({
+      ...ada,
+      name: "ADA",
+    });
+  });
+
+  it("uses the same case comparison as Room mentions", async () => {
+    const deps = createTestSdk();
+    const { userId, client } = await aUser(deps);
+    await deps.bots.create({ userId, name: "ΟΣ", model });
+    const scout = await deps.bots.create({ userId, name: "Scout", model });
+
+    await expect(client.bots.create({ name: "ος", model })).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    await expect(client.bots.update({ botId: scout.id, name: "ος" })).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+  });
+
+  it("announces a rename on the Bot's first Turn", async () => {
+    const replies = createFakeAdapter({
+      rounds: [round(toolCall({ name: "send_to_user", input: { text: "Hello", endTurn: true } }))],
+    });
+    const { deps } = await botSdk({ adapterFor: () => replies.adapter });
+    const { userId, client } = await aUser(deps);
+    const { id: botId } = await deps.bots.create({ userId, name: "Scout", model });
+    await client.bots.update({ botId, name: "Guide" });
+
+    const saved = await deps.bots.send({ userId, botId, id: uuidv7(), text: "Hi" });
+    for await (const event of followSaved(getTestDb(), saved)) void event;
+
+    const newest = replies.calls.filter(isTurnCall).at(-1)?.messages.at(-1)?.content;
+    expect(newest).toContain("[What changed since your prompt was built]");
+    expect(newest).toContain('Your name changed to "Guide"');
+  }, 30_000);
+
+  it("publishes the changed Bot in its thread and Room change logs", async () => {
+    const deps = createTestSdk();
+    const { userId, client } = await aUser(deps);
+    const lead = await deps.bots.create({ userId, name: "Lead", model });
+    const scout = await deps.bots.create({ userId, name: "Scout", model });
+    const thread = await client.bots.get({ botId: scout.id });
+    const room = await deps.rooms.create({ userId, name: "Launch", botIds: [lead.id, scout.id] });
+    const roomThread = await client.rooms.get({ conversationId: room.conversationId });
+
+    await deps.bots.update({ userId, botId: scout.id, name: "Guide" });
+
+    for (const { conversationId, lastSeq } of [
+      thread,
+      { ...roomThread, conversationId: room.conversationId },
+    ]) {
+      const changes = await client.conversations.changes({ conversationId, since: lastSeq });
+      expect(changes).toMatchObject({
+        reload: false,
+        changes: [{ kind: "bot", refId: scout.id, data: { name: "Guide" } }],
+      });
+    }
+  });
+
+  it("keeps pre-existing duplicates readable and lets their owner rename them", async () => {
+    const deps = createTestSdk();
+    const { userId, client } = await aUser(deps);
+    const ada = await deps.bots.create({ userId, name: "Ada", model });
+    const other = await deps.bots.create({ userId, name: "Scout", model });
+    await getTestDb().update(bot).set({ name: "Ada" }).where(eq(bot.id, other.id));
+
+    expect((await deps.bots.list({ userId })).map(({ name }) => name)).toEqual(["Ada", "Ada"]);
+    await expect(client.bots.get({ botId: ada.id })).resolves.toMatchObject({
+      bot: { name: "Ada" },
+    });
+    await expect(client.bots.update({ botId: other.id, name: "Scout" })).resolves.toMatchObject({
+      id: other.id,
+      name: "Scout",
+    });
+    await expect(deps.bots.get({ userId, botId: ada.id })).resolves.toMatchObject({
+      bot: { name: "Ada" },
+    });
+  });
+
+  it("serializes competing creates and renames for the same name", async () => {
+    const deps = createTestSdk();
+    const { userId, client } = await aUser(deps);
+    const scout = await deps.bots.create({ userId, name: "Scout", model });
+    const creates = await Promise.allSettled([
+      deps.bots.create({ userId, name: "Ada", model }),
+      client.bots.create({ name: "ADA", model }),
+    ]);
+    expect(creates.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
+
+    const writes = await Promise.allSettled([
+      deps.bots.update({ userId, botId: scout.id, name: "Guide" }),
+      client.bots.create({ name: "guide", model }),
+    ]);
+    expect(writes.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
+    const names = (await deps.bots.list({ userId })).map(({ name }) => name.toLowerCase());
+    expect(names.filter((name) => name === "guide")).toHaveLength(1);
+  });
+
+  it("tells the Bot its new name on the next Turn and routes a Room mention using it", async () => {
+    const replies = createFakeAdapter({
+      rounds: Array.from({ length: 5 }, () =>
+        round(toolCall({ name: "send_to_user", input: { text: "On it", endTurn: true } })),
+      ),
+    });
+    const { deps } = await botSdk({ adapterFor: () => replies.adapter });
+    const { userId, client } = await aUser(deps);
+    const lead = await deps.bots.create({ userId, name: "Lead", model });
+    const scout = await deps.bots.create({ userId, name: "Scout", model });
+    const { conversationId } = await deps.rooms.create({
+      userId,
+      name: "Launch",
+      botIds: [lead.id, scout.id],
+    });
+    const send = async (text: string) => {
+      const saved = await deps.bots.send({ userId, botId: scout.id, id: uuidv7(), text });
+      for await (const event of followSaved(getTestDb(), saved)) void event;
+    };
+    const sendRoom = (text: string) => deps.rooms.send({ userId, conversationId, text });
+    const expectReplies = (count: number) =>
+      expect
+        .poll(
+          async () => {
+            const room = await client.rooms.get({ conversationId });
+            return room.messages.filter(
+              ({ role, authorBotId }) => role === "assistant" && authorBotId === scout.id,
+            ).length;
+          },
+          { timeout: 10_000 },
+        )
+        .toBe(count);
+
+    await send("Hello");
+    await sendRoom("@Scout hello");
+    await expectReplies(1);
+    await deps.bots.update({ userId, botId: scout.id, name: "Guide" });
+    await send("Again");
+    const latestInput = () => replies.calls.filter(isTurnCall).at(-1)?.messages.at(-1)?.content;
+    expect(latestInput()).toContain("[What changed since your prompt was built]");
+    expect(latestInput()).toContain('Your name changed to "Guide"');
+    await send("Once more");
+    expect(latestInput()).not.toContain('Your name changed to "Guide"');
+
+    await sendRoom("@Guide hello");
+    await expectReplies(2);
+    expect(latestInput()).toContain('Your name changed to "Guide"');
+    const thread = await client.rooms.get({ conversationId });
+    expect(thread.room.members).toContainEqual(
+      expect.objectContaining({ botId: scout.id, name: "Guide", lead: false }),
+    );
+    expect(thread.messages).toContainEqual(expect.objectContaining({ text: "@Scout hello" }));
   }, 30_000);
 });
 

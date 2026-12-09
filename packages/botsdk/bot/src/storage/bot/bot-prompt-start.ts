@@ -9,7 +9,13 @@ import { botSummary } from "./bot-summary";
 export type PromptStartTool = { name: string; description: string; inputSchema?: JSONSchema };
 
 /** One section of a Prompt start: a system block or the first message, with the sha256 of `text`. */
-export type PromptStartSection = { name: string; text: string; hash: string };
+export type PromptStartSection = {
+  name: string;
+  text: string;
+  hash: string;
+  /** The first message's Bot name as a value, including any line breaks. */
+  botName?: string;
+};
 
 /**
  * A Bot's Prompt start (slide 31): the tools, sorted by name, the system blocks and the first

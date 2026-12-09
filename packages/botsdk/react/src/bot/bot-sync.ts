@@ -108,15 +108,21 @@ async function fetchOnce(queryClient: QueryClient, orpc: BotSdkOrpc, botId: stri
     } else if (change.kind === "summary") {
       rereadThread = true;
     } else if (change.kind === "bot") {
-      // Paused or resumed (spec #1007): the badge and composer follow the thread's Bot, and a pause
-      // skips what waited.
+      // A rename refreshes the thread's heading and sidebar. A pause also skips what waited.
       void queryClient.invalidateQueries({ queryKey: lists.tasks });
       const { data } = change;
       if (data) {
         queryClient.setQueryData(
           getKey,
-          (thread) => thread && { ...thread, bot: { ...thread.bot, pausedAt: data.pausedAt } },
+          (thread) =>
+            thread && {
+              ...thread,
+              bot: { ...thread.bot, name: data.name, pausedAt: data.pausedAt },
+            },
         );
+        if (data.name !== loaded.bot.name) {
+          void queryClient.invalidateQueries({ queryKey: orpc.bots.list.queryKey() });
+        }
       }
     } else {
       void queryClient.invalidateQueries({ queryKey: lists[change.kind] });

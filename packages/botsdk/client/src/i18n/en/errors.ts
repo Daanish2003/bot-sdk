@@ -7,6 +7,7 @@ export const errorMessages = {
   "error.unauthorized": "Sign in to continue.",
   "error.conversationNotFound": "Conversation not found",
   "error.messageNotFound": "Message not found",
+  "error.botNameTaken": "You already have a Bot with that name",
   "error.botNotFound": "Bot not found",
   "error.botPaused": "Bot is paused. Resume to send.",
   "error.botPausedApproval": "Bot is paused. Resume to approve.",

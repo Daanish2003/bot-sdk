@@ -131,14 +131,17 @@ export type WarmSkipped =
 
 export type WarmResult = { warmed: true } | { warmed: false; skipped: WarmSkipped };
 
+const botName = storable(z.string().trim().min(1).max(100));
+
 /** `bots.create`'s input, besides `userId`. */
 export const createBotInput = z.object({
-  name: storable(z.string().trim().min(1).max(100)),
+  name: botName,
   model: z.string(),
 });
 
 /** The input of the methods that act on one of the user's Bots, besides `userId`. */
 export const botInput = z.object({ botId: z.uuid() });
+export const updateBotInput = botInput.extend({ name: botName });
 export const botThreadInput = botInput.extend({ page: threadPage });
 
 /**
@@ -332,6 +335,8 @@ const bots = {
    * doesn't greet: its Conversation starts with no Message.
    */
   create: oc.input(createBotInput).output(type<Bot>()),
+  /** Renames one of the user's Bots. */
+  update: oc.input(updateBotInput).output(type<Bot>()),
   /** The user's Bots, the newest activity first, with their last sent Message and Turn status. */
   list: oc.output(type<ListedBot[]>()),
   /** One of the user's Bots and its thread; another user's is not found. */
