@@ -117,7 +117,7 @@ async function fetchOnce(queryClient: QueryClient, orpc: BotSdkOrpc, botId: stri
           (thread) =>
             thread && {
               ...thread,
-              bot: { ...thread.bot, name: data.name, pausedAt: data.pausedAt },
+              bot: { ...thread.bot, name: data.name, model: data.model, pausedAt: data.pausedAt },
             },
         );
         if (data.name !== loaded.bot.name) {

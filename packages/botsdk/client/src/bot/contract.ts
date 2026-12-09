@@ -141,7 +141,10 @@ export const createBotInput = z.object({
 
 /** The input of the methods that act on one of the user's Bots, besides `userId`. */
 export const botInput = z.object({ botId: z.uuid() });
-export const updateBotInput = botInput.extend({ name: botName });
+export const updateBotInput = botInput.extend({
+  name: botName.optional(),
+  model: z.string().optional(),
+});
 export const botThreadInput = botInput.extend({ page: threadPage });
 
 /**

@@ -275,22 +275,24 @@ async function requireAvailableBotName(
   }
 }
 
-/** Renames the user's Bot, keeping its Conversation and Channel accounts. */
-export async function renameBot(
+/** Saves the Bot's General settings in one write. */
+export async function updateBot(
   tx: Transaction,
   userId: string,
   botId: string,
-  name: string,
-): Promise<{ updated: Bot; changed: boolean }> {
+  { name, model }: { name?: string; model?: string },
+): Promise<{ updated: Bot; renamed: boolean; modelChanged: boolean }> {
   await lockBotNames(tx, userId);
   const owned = and(eq(bot.userId, userId), eq(bot.id, botId));
   const [current] = await tx.select(botColumns).from(bot).where(owned);
   if (!current) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
-  if (current.name === name) return { updated: current, changed: false };
-  await requireAvailableBotName(tx, userId, name, botId);
-  const [updated] = await tx.update(bot).set({ name }).where(owned).returning(botColumns);
+  const renamed = name !== undefined && current.name !== name;
+  const modelChanged = model !== undefined && current.model !== model;
+  if (!renamed && !modelChanged) return { updated: current, renamed, modelChanged };
+  if (renamed) await requireAvailableBotName(tx, userId, name, botId);
+  const [updated] = await tx.update(bot).set({ name, model }).where(owned).returning(botColumns);
   if (!updated) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
-  return { updated, changed: true };
+  return { updated, renamed, modelChanged };
 }
 
 /**

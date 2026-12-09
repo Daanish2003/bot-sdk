@@ -19,7 +19,7 @@ import {
   botMessagePage,
   botRenameChange,
   createBot,
-  renameBot,
+  updateBot,
   findBot,
   hintChanged,
   latestTurnStatus,
@@ -43,6 +43,20 @@ import { answerChoice, lockConversationSet, reactToMessage } from "./triggers";
 
 /** The `bots` namespace over the core context. */
 export function botsApi(sdk: BotSdkContext) {
+  async function requireAvailableModel(userId: string, model: string) {
+    const { models } = await sdk.models.listAvailableModels(userId);
+    if (!models.some((available) => available.id === model)) {
+      throw rpcError(
+        "BAD_REQUEST",
+        "error.modelNotAvailable",
+        `"${model}" is not an available Model`,
+        {
+          model,
+        },
+      );
+    }
+  }
+
   return {
     /**
      * Creates a Bot on one of the user's Models (`models.list`), with an empty Conversation. A Bot
@@ -50,34 +64,34 @@ export function botsApi(sdk: BotSdkContext) {
      */
     create: async ({ userId, ...rest }: WithUser<typeof createBotInput>) => {
       const input = parseInput(createBotInput, rest);
-      const { models } = await sdk.models.listAvailableModels(userId);
-      if (!models.some((model) => model.id === input.model)) {
-        throw rpcError(
-          "BAD_REQUEST",
-          "error.modelNotAvailable",
-          `"${input.model}" is not an available Model`,
-          { model: input.model },
-        );
-      }
+      await requireAvailableModel(userId, input.model);
       return createBot(sdk.db, userId, input, sdk.clock());
     },
 
-    /** Renames one of the user's Bots. */
+    /** Updates one of the user's Bots. A Model change takes effect on the next Turn. */
     update: async ({ userId, ...rest }: WithUser<typeof updateBotInput>) => {
-      const { botId, name } = parseInput(updateBotInput, rest);
+      const { botId, name, model } = parseInput(updateBotInput, rest);
       const found = await findBot(sdk.db, userId, botId);
       if (!found) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
+      if (model !== undefined) await requireAvailableModel(userId, model);
       const { conversationId } = found;
       const { updated, conversations } = await sdk.db.transaction(async (tx) => {
         // Take Conversation locks before changing the Bot row, as pause and reset do.
         const conversations = await lockConversationSet(tx, async (db) => [
           conversationId,
-          ...(await roomIdsOf(db, botId)),
+          ...(name === undefined ? [] : await roomIdsOf(db, botId)),
         ]);
-        const { updated, changed } = await renameBot(tx, userId, botId, name);
-        if (!changed) return { updated, conversations: [] };
+        const { updated, renamed, modelChanged } = await updateBot(tx, userId, botId, {
+          name,
+          model,
+        });
+        if (!renamed && !modelChanged) return { updated, conversations: [] };
 
         const at = sdk.clock();
+        if (!renamed) {
+          await recordBotChange(tx, { conversationId }, "bot", botId, at);
+          return { updated, conversations: [conversationId] };
+        }
         await recordChange(tx, conversationId, { kind: botRenameChange, refId: botId, at });
         for (const id of conversations) {
           if (id !== conversationId) {

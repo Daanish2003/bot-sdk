@@ -1,3 +1,4 @@
+import { createDb } from "@ai-chat/db";
 import { expect, test } from "@playwright/test";
 
 import {
@@ -6,10 +7,12 @@ import {
   assignmentTitle,
   assignMarker,
   botReply,
+  fakeModel,
   fileReply,
   markdownMarker,
   sendMarker,
 } from "./support/fake-ollama";
+import { e2eDatabaseUrl } from "./database";
 import { appWebHost } from "./host";
 import { createBot, signInAsSeededUserWithModel } from "./helpers";
 
@@ -228,17 +231,34 @@ test("/ lands on /bots", async ({ page }) => {
 });
 
 for (const width of [1440, 390]) {
-  test(`a Bot can be renamed in General settings at ${width}px`, async ({ page }) => {
+  test(`a Bot's name and Model can be saved in General settings at ${width}px`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width, height: 844 });
     await signInAsSeededUserWithModel(page);
     await createBot(page, "Scout");
+    const connection = createDb({ DATABASE_URL: e2eDatabaseUrl() }).$client;
+    const retired = "ollama:retired-model";
+    try {
+      await connection.query("update botsdk.bot set model = $1 where id = $2", [
+        retired,
+        page.url().split("/").at(-1),
+      ]);
+    } finally {
+      await connection.end();
+    }
+    await page.reload();
     const settings = page.getByRole("button", { name: "Bot settings" });
     await settings.click();
 
     const panel = page.getByRole("complementary", { name: "Bot settings" });
     const general = panel.getByRole("button", { name: "General" });
     const name = panel.getByRole("textbox", { name: "Name" });
+    const model = panel.getByRole("button", { name: "Model", exact: true });
+    const save = panel.getByRole("button", { name: "Save" });
     await expect(name).toHaveValue("Scout");
+    await expect(model).toHaveText(retired);
+    await expect(save).toBeDisabled();
     await expect(
       panel.getByText(/email address and Telegram bot name.*stay the same/i),
     ).toBeVisible();
@@ -249,12 +269,31 @@ for (const width of [1440, 390]) {
     await general.click();
     await expect(name).toBeHidden();
     await general.click();
+    await name.fill("Pathfinder");
+    await save.click();
+    await expect(panel.getByText("Pathfinder", { exact: true })).toBeVisible();
+    await expect(model).toHaveText(retired);
+
     await name.fill("Guide");
-    await panel.getByRole("button", { name: "Save" }).click();
+    await model.click();
+    const options = page.getByRole("group", { name: "Ollama" }).getByRole("button");
+    await expect(options.filter({ hasText: retired })).toHaveCount(0);
+    await options.filter({ hasText: fakeModel }).click();
+    await expect(panel.getByText("Pathfinder", { exact: true })).toBeVisible();
+    const [saved] = await Promise.all([
+      page.waitForResponse("**/api/chat/rpc/bots/update"),
+      save.click(),
+    ]);
+    expect(saved.ok()).toBe(true);
+    expect(saved.request().postDataJSON()).toMatchObject({
+      json: { name: "Guide", model: `ollama:${fakeModel}` },
+    });
     await expect(panel.getByText("Guide", { exact: true })).toBeVisible();
     await panel.getByRole("button", { name: "Close settings" }).click();
     await expect(panel).toBeHidden();
     await page.reload();
     await expect(page.getByRole("heading", { name: "Guide", exact: true })).toBeVisible();
+    await settings.click();
+    await expect(model).toContainText(fakeModel);
   });
 }

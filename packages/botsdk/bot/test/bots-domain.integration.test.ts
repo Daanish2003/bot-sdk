@@ -322,6 +322,75 @@ describe("renaming a Bot (#1438)", () => {
   }, 30_000);
 });
 
+describe("changing a Bot's Model (#1439)", () => {
+  afterEach(stopBotRunners);
+
+  const nextModel = "openai:gpt-6.1-sol";
+
+  it.each(["SDK", "HTTP"])(
+    "saves a name and Model together through %s",
+    async (via) => {
+      const deps = createTestSdk();
+      const { userId, client } = await aUser(deps);
+      const { id: botId } = await deps.bots.create({ userId, name: "Scout", model });
+      await deps.bots.create({ userId, name: "Taken", model });
+      const update = (name: string, model: string) =>
+        via === "SDK"
+          ? deps.bots.update({ userId, botId, name, model })
+          : client.bots.update({ botId, name, model });
+
+      await expect(update("Guide", "ollama:unreachable")).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+        data: { code: "error.modelNotAvailable" },
+      });
+      await expect(update("Taken", nextModel)).rejects.toMatchObject({ code: "CONFLICT" });
+      await expect(client.bots.get({ botId })).resolves.toMatchObject({
+        bot: { name: "Scout", model },
+      });
+      await expect(update("Guide", nextModel)).resolves.toMatchObject({
+        name: "Guide",
+        model: nextModel,
+      });
+      await expect(client.bots.get({ botId })).resolves.toMatchObject({
+        bot: { name: "Guide", model: nextModel },
+      });
+    },
+    30_000,
+  );
+
+  it("keeps the running Turn on its Model and uses the new Model on the next Turn", async () => {
+    const reply = (text: string, endTurn: boolean) =>
+      round(toolCall({ name: "send_to_user", input: { text, endTurn } }));
+    const old = createFakeAdapter({
+      rounds: [reply("First Step", false), reply("Second Step", true)],
+      manual: true,
+    });
+    const next = createFakeAdapter({ rounds: [reply("Next Turn", true)] });
+    const { deps } = await botSdk({
+      adapterFor: (selected) => (selected === nextModel ? next.adapter : old.adapter),
+    });
+    const { userId, client } = await aUser(deps);
+    const { id: botId } = await deps.bots.create({ userId, name: "Scout", model });
+    const send = (text: string) => deps.bots.send({ userId, botId, id: uuidv7(), text });
+
+    const started = await send("Hello");
+    await expect.poll(() => old.calls.filter(isTurnCall).length, { timeout: 10_000 }).toBe(1);
+    await expect(client.bots.update({ botId, model: nextModel })).resolves.toMatchObject({
+      name: "Scout",
+      model: nextModel,
+    });
+    await old.releaseAll();
+    for await (const event of followSaved(getTestDb(), started)) void event;
+    expect(old.calls.filter(isTurnCall)).toHaveLength(2);
+    expect(next.calls.filter(isTurnCall)).toHaveLength(0);
+
+    const saved = await send("Again");
+    for await (const event of followSaved(getTestDb(), saved)) void event;
+    expect(next.calls.filter(isTurnCall)).toHaveLength(1);
+    expect((await client.bots.get({ botId })).messages.at(-1)?.text).toBe("Next Turn");
+  }, 30_000);
+});
+
 describe("sdk.conversations, called in-process with a userId (#895)", () => {
   afterEach(stopBotRunners);
 
