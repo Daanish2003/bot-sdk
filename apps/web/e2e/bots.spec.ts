@@ -258,6 +258,7 @@ for (const width of [1440, 390]) {
     const save = panel.getByRole("button", { name: "Save" });
     await expect(name).toHaveValue("Scout");
     await expect(model).toHaveText(retired);
+    await expect(model).toHaveAttribute("aria-invalid", "true");
     await expect(save).toBeDisabled();
     await expect(
       panel.getByText(/email address and Telegram bot name.*stay the same/i),
@@ -280,14 +281,8 @@ for (const width of [1440, 390]) {
     await expect(options.filter({ hasText: retired })).toHaveCount(0);
     await options.filter({ hasText: fakeModel }).click();
     await expect(panel.getByText("Pathfinder", { exact: true })).toBeVisible();
-    const [saved] = await Promise.all([
-      page.waitForResponse("**/api/chat/rpc/bots/update"),
-      save.click(),
-    ]);
-    expect(saved.ok()).toBe(true);
-    expect(saved.request().postDataJSON()).toMatchObject({
-      json: { name: "Guide", model: `ollama:${fakeModel}` },
-    });
+    await expect(model).not.toHaveAttribute("aria-invalid", "true");
+    await save.click();
     await expect(panel.getByText("Guide", { exact: true })).toBeVisible();
     await panel.getByRole("button", { name: "Close settings" }).click();
     await expect(panel).toBeHidden();

@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { recordChange, retainedChanges } from "../src/chat/change-log";
 import { createMemoryPubSub, type PubSub } from "../src/chat/pubsub";
@@ -388,6 +388,41 @@ describe("changing a Bot's Model (#1439)", () => {
     for await (const event of followSaved(getTestDb(), saved)) void event;
     expect(next.calls.filter(isTurnCall)).toHaveLength(1);
     expect((await client.bots.get({ botId })).messages.at(-1)?.text).toBe("Next Turn");
+  }, 30_000);
+
+  it("checks the new Model when settings are saved during a send", async () => {
+    const { deps } = await botSdk();
+    const { userId, client } = await aUser(deps);
+    const { id: botId } = await deps.bots.create({ userId, name: "Scout", model });
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const resolveModelCall = deps.models.resolveModelCall;
+    const resolution = vi
+      .spyOn(deps.models, "resolveModelCall")
+      .mockImplementation(async (userId, selected) => {
+        if (selected === nextModel) return null;
+        started.resolve();
+        await resume.promise;
+        return resolveModelCall(userId, selected);
+      });
+
+    try {
+      const sending = deps.bots.send({ userId, botId, id: uuidv7(), text: "Hello" });
+      const result = expect(sending).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+        data: { code: "error.modelNotAvailable", params: { model: nextModel } },
+      });
+      await started.promise;
+      try {
+        await client.bots.update({ botId, model: nextModel });
+      } finally {
+        resume.resolve();
+        await result;
+      }
+      expect((await client.bots.get({ botId })).messages).toEqual([]);
+    } finally {
+      resolution.mockRestore();
+    }
   }, 30_000);
 });
 
