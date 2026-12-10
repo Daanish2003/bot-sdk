@@ -15,7 +15,7 @@ import {
   rewriteCard,
 } from "./demonstration";
 import { hintBotThread, lockTurnConversations, receive } from "../triggers";
-import { hintChanged } from "../conversation";
+import { hintChanged, lockBotFiles } from "../conversation";
 
 /*
  * The drafting pass (spec #713, ticket #720): once a Demonstration is Done, one call on the Bot's
@@ -324,14 +324,22 @@ export const demonstrationDraftJob = defineCoreJob({
     if ("error" in drafted) return finish(deps, demonstration, drafted);
     const skill = draftedSkill(drafted.reply, demonstration.goal);
     if ("error" in skill) return finish(deps, demonstration, skill);
-    const name = await step("skill_save", () =>
-      saveDraft(computerOf(deps, demonstration.userId), {
+    const name = await step("skill_save", async (tx) => {
+      await lockBotFiles(tx, demonstration.botId);
+      const [current] = await tx
+        .select({ id: botDemonstration.id })
+        .from(botDemonstration)
+        .where(
+          and(eq(botDemonstration.id, demonstrationId), eq(botDemonstration.state, "drafting")),
+        );
+      if (!current) return null;
+      return saveDraft(computerOf(deps, demonstration.userId), {
         botId: demonstration.botId,
         skill: skill.skill,
         base: skill.name,
-      }),
-    );
-    await finish(deps, demonstration, { name });
+      });
+    });
+    if (name !== null) await finish(deps, demonstration, { name });
   },
   onFailed: async ({ demonstrationId }, _error, { deps }) => {
     const demonstration = await draftedFacts(deps, demonstrationId);

@@ -194,6 +194,33 @@ export const botsMessages = {
   "bots.resumeBot": "Resume Bot",
   "bots.botPaused": "Paused",
   "bots.botPausedBanner": "Bot is paused. Resume to send.",
+  "bots.deleteBot": "Delete Bot…",
+  "bots.deleteTitle": ({ name }: { name: string }) => `Delete ${name}?`,
+  "bots.deleteIntro": "The Bot and the items listed below will be permanently deleted.",
+  "bots.deleteLoading": "Counting items…",
+  "bots.deleteConversations": ({ count }: { count: number }) =>
+    `${count} ${count === 1 ? "conversation" : "conversations"}`,
+  "bots.deleteMessages": ({ count }: { count: number }) =>
+    `${count} ${count === 1 ? "message" : "messages"}`,
+  "bots.deleteHelpers": ({ count }: { count: number }) =>
+    `${count} ${count === 1 ? "Helper" : "Helpers"}`,
+  "bots.deleteApprovals": ({ count }: { count: number }) =>
+    `${count} pending ${count === 1 ? "Approval" : "Approvals"}`,
+  "bots.deleteRoutines": ({ count }: { count: number }) =>
+    `${count} ${count === 1 ? "Routine" : "Routines"}`,
+  "bots.deleteCheckIns": ({ count }: { count: number }) =>
+    `${count} ${count === 1 ? "Check-in" : "Check-ins"}`,
+  "bots.deleteChannelAccounts": ({ count }: { count: number }) =>
+    `${count} Channel ${count === 1 ? "account" : "accounts"}`,
+  "bots.deleteEmailAddresses": ({ count }: { count: number }) =>
+    `${count} email ${count === 1 ? "address" : "addresses"}`,
+  "bots.deleteRuleProposals": ({ count }: { count: number }) =>
+    `${count} pending Custom Rule ${count === 1 ? "proposal" : "proposals"}`,
+  "bots.deleteProfile": "Your other Bots will lose access to the facts in its Profile.",
+  "bots.deleteFiles":
+    "Its Memory, Skills, browser profile and files it made in its own folder will be deleted.",
+  "bots.deleteNameLabel": ({ name }: { name: string }) => `Type ${name} to confirm`,
+  "bots.deleteConfirm": "Delete Bot",
   "bots.resetBot": "Reset Bot…",
   "bots.resetTitle": ({ name }: { name: string }) => `Reset ${name}?`,
   "bots.resetIntro": "The Bot starts fresh. This can't be undone.",

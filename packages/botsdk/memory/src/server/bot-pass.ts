@@ -1,7 +1,7 @@
 import type { BotMemoryChange, MemoryTier } from "@botsdk/client/memory/changes";
 import { searchTextOf } from "@botsdk/client/message-parts";
 import type { ModelMessage } from "@tanstack/ai";
-import { and, asc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lte, or } from "drizzle-orm";
 import { z } from "zod";
 
 import { bot, botAssignment, botTrigger, botTurn, message } from "@botsdk/bot/storage";
@@ -9,7 +9,7 @@ import type { Database } from "@botsdk/bot/storage";
 import type { FeatureContext } from "@botsdk/bot/feature";
 import type { Transaction } from "@botsdk/bot/plugin";
 import { lockConversation, untrustedAssignmentChannel } from "@botsdk/bot/bot/triggers";
-import { noResetAfter, recordBotChange } from "@botsdk/bot/bot/conversation";
+import { lockBotFiles, noResetAfter, recordBotChange } from "@botsdk/bot/bot/conversation";
 import { sendToUserToolName } from "@botsdk/bot/bot/context";
 import type { ComputerHandle } from "@botsdk/bot/computer/internal";
 import { defineJob, type JobContext } from "@botsdk/bot/runner/internal";
@@ -18,7 +18,6 @@ import {
   defaultImportance,
   logPath,
   memoryLines,
-  memoryPassLock,
   notesPath,
   parseNotes,
   parseProfile,
@@ -281,10 +280,8 @@ async function runBotMemoryPass(
     const changes = await step("memory_apply", async (tx) => {
       // Nothing to write can't go stale, and most Turns change nothing: no second Model call.
       if (planned.ops.length === 0) return [];
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtextextended(${memoryPassLock(turn.botId)}, 0))`,
-      );
-      // Under the lock, so no pass writes after a reset's delete.
+      await lockBotFiles(tx, turn.botId);
+      // Under the lock, so no pass writes after a reset or delete clears the files.
       if (await forgotten()) return [];
       const lines = await shownLines(computer(), {
         botId: turn.botId,

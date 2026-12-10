@@ -327,3 +327,36 @@ for (const width of [1440, 390]) {
     await expect(field).toHaveValue("Use short paragraphs.");
   });
 }
+
+for (const width of [1440, 390]) {
+  test(`a Bot can be deleted from settings at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signInAsSeededUserWithModel(page);
+    await createBot(page, "Disposable");
+    const botUrl = page.url();
+    await page.getByRole("button", { name: "Bot settings" }).click();
+    const panel = page.getByRole("complementary", { name: "Bot settings" });
+    expect((await panel.boundingBox())?.width).toBe(width === 390 ? width : 384);
+    await panel.getByRole("button", { name: "Delete Bot…" }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Delete Disposable?" });
+    await expect(dialog.getByText("1 conversation")).toBeVisible();
+    await expect(dialog.getByText(/other Bots.*facts in its Profile/i)).toBeVisible();
+    await expect(dialog.getByText(/files it made/i)).toBeVisible();
+    const confirm = dialog.getByRole("button", { name: "Delete Bot", exact: true });
+    const name = dialog.getByRole("textbox", { name: "Type Disposable to confirm" });
+    await expect(confirm).toBeDisabled();
+    await name.fill("disposable");
+    await expect(confirm).toBeDisabled();
+    await name.fill("Disposable");
+    await confirm.click();
+
+    await expect(page).toHaveURL(/\/bots$/);
+    await expect(page.getByRole("link", { name: "Disposable" })).toHaveCount(0);
+    await page.goto(botUrl);
+    // The Bot query retries before showing the error for a stale link.
+    await expect(page.getByRole("main").getByText("Bot not found", { exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+  });
+}

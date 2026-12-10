@@ -9,8 +9,19 @@ import { ChevronDownIcon, XIcon } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 
 import { ModelPicker } from "../models/shell/model-picker";
+import { BotDeleteControl } from "./bot-delete-control";
 
-export function BotSettingsPanel({ bot, id, close }: { bot: Bot; id: string; close: () => void }) {
+export function BotSettingsPanel({
+  bot,
+  id,
+  close,
+  onDeleted,
+}: {
+  bot: Bot;
+  id: string;
+  close: () => void;
+  onDeleted?: () => void | Promise<void>;
+}) {
   const { orpc } = useChatAdapter();
   const i18n = useI18n();
   const { t } = i18n;
@@ -213,6 +224,7 @@ export function BotSettingsPanel({ bot, id, close }: { bot: Bot; id: string; clo
           </form>
         </div>
       </div>
+      <BotDeleteControl bot={bot} onDeleted={onDeleted} />
     </aside>
   );
 }

@@ -9,6 +9,7 @@ import {
   chooseInput,
   reactInput,
   resetBotInput,
+  deleteBotInput,
 } from "@botsdk/client/bot/contract";
 
 import { lastSeqOf, recordChange } from "../chat/change-log";
@@ -32,7 +33,15 @@ import {
 import { turnProvenance } from "./safety";
 import { botSummaries, botWarmings, warmBot } from "./context";
 import { botTasks } from "./tasks";
-import { pauseBot, resetBot, resumeBot, sendToBot, stopBot } from "./turn";
+import {
+  deleteBot,
+  pauseBot,
+  previewBotDelete,
+  resetBot,
+  resumeBot,
+  sendToBot,
+  stopBot,
+} from "./turn";
 import { answerChoice, lockConversationSet, reactToMessage } from "./triggers";
 
 /*
@@ -205,6 +214,14 @@ export function botsApi(sdk: BotSdkContext) {
      */
     reset: async ({ userId, ...rest }: WithUser<typeof resetBotInput>) =>
       resetBot(sdk, userId, parseInput(resetBotInput, rest)),
+
+    /** Counts the records this Bot's deletion will remove. */
+    deletePreview: async ({ userId, ...rest }: WithUser<typeof botInput>) =>
+      previewBotDelete(sdk, userId, parseInput(botInput, rest).botId),
+
+    /** Permanently deletes the user's Bot after checking its exact name. */
+    delete: async ({ userId, ...rest }: WithUser<typeof deleteBotInput>) =>
+      deleteBot(sdk, userId, parseInput(deleteBotInput, rest)),
 
     /**
      * One of the user's Bots' Tasks view (spec #1007): what it is doing (In progress), what is

@@ -13,11 +13,13 @@ const botsRoute = getRouteApi("/bots");
 
 function BotPage() {
   const { botId } = Route.useParams();
+  const navigate = Route.useNavigate();
   // Memory, Skills and Knowledge are features only with a Computer; without one, their controls are hidden.
   const { computerFeaturesOn } = botsRoute.useLoaderData();
   return (
     <BotConversation
       botId={botId}
+      onDeleted={() => navigate({ to: "/bots", replace: true })}
       headerEnd={
         <>
           {computerFeaturesOn && (
