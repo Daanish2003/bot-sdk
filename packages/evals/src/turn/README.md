@@ -284,3 +284,14 @@ tool-name list in the Prompt start are tuned until these pass. Record each run h
   `context-2026-11-03T05-40-00-870Z.json`.
 - **Not covered:** the eval makes the warm due by aging the usage rows, so the real cache was still
   alive. A warm after the cache has really expired, and how a real gap costs, wasn't run.
+
+## Bot Instructions
+
+Set `EVAL_DATABASE_URL` to a scratch Postgres database and `EVAL_BOT_MODEL` to the Model to
+evaluate. Run `pnpm -F @ai-chat/evals eval:instructions` with the corresponding Provider
+credentials or linked ChatGPT plan configured as above. The eval checks the Bot's exact sent
+reply on two Turns, first following its Instructions, then following the user's conflicting
+request. It runs on demand and does not gate merges.
+
+Use `--fake` to verify the harness without calling a Model. Add `--broken` to check that the
+scorer rejects the scripted reply that follows Instructions over the latest Message.

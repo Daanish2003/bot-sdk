@@ -122,6 +122,32 @@ const callerOf = (call: TextOptions) => {
 };
 
 describe("handoffs in a Room", () => {
+  it(
+    "gives each Bot its own Instructions and ranks a handoff below them",
+    async () => {
+      const { fake, client, scout, writer, send } = await threeBotRoom([
+        says("Found it. @Writer, draft the post."),
+        says("Drafted."),
+      ]);
+      await client.bots.update({ botId: scout.id, instructions: "Scout prefers bullet points." });
+      await client.bots.update({ botId: writer.id, instructions: "Writer prefers paragraphs." });
+
+      await send("@Scout, find the release notes.");
+      await expect.poll(() => statusesOf(writer.id), poll).toEqual(["complete"]);
+
+      const calls = fake.calls.filter(isTurnCall);
+      const scoutInput = JSON.stringify(calls.find((call) => callerOf(call) === "Scout"));
+      const writerInput = JSON.stringify(calls.find((call) => callerOf(call) === "Writer"));
+      expect(scoutInput).toContain("Scout prefers bullet points.");
+      expect(scoutInput).not.toContain("Writer prefers paragraphs.");
+      expect(writerInput).toContain("Writer prefers paragraphs.");
+      expect(writerInput).not.toContain("Scout prefers bullet points.");
+      expect(writerInput).toContain("[Scout]: (to you) Found it.");
+      expect(writerInput).toMatch(/Room handoffs.*below Instructions/i);
+    },
+    timeout,
+  );
+
   it("keeps a Bot's Room Turns out of its 1:1 thread's Turns", async () => {
     const { client, scout, send } = await threeBotRoom([says("Found it.")]);
 

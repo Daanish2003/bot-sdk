@@ -590,6 +590,7 @@ async function turnFacts(
       botId: botTurn.botId,
       startedAt: botTurn.startedAt,
       botName: bot.name,
+      instructions: botTurn.instructions,
       renamedAt: sql`(${latestRename})`.mapWith(conversationChange.at),
       jobId: botTurn.jobId,
       userId: bot.userId,

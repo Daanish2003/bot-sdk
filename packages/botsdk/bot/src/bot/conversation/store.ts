@@ -38,6 +38,7 @@ const botColumns = {
   id: bot.id,
   name: bot.name,
   model: bot.model,
+  instructions: bot.instructions,
   createdAt: bot.createdAt,
   pausedAt: bot.pausedAt,
 };
@@ -291,6 +292,22 @@ export async function renameBot(
   const [updated] = await tx.update(bot).set({ name }).where(owned).returning(botColumns);
   if (!updated) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
   return { updated, changed: true };
+}
+
+/** Changes only the Instructions of the user's Bot. */
+export async function setBotInstructions(
+  tx: Transaction,
+  userId: string,
+  botId: string,
+  instructions: string | null,
+): Promise<Bot> {
+  const [updated] = await tx
+    .update(bot)
+    .set({ instructions })
+    .where(and(eq(bot.userId, userId), eq(bot.id, botId)))
+    .returning(botColumns);
+  if (!updated) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
+  return updated;
 }
 
 /**

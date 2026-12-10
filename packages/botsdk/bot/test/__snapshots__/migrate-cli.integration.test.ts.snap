@@ -783,6 +783,14 @@ CREATE INDEX "message_conversation_id_created_at_id_idx" ON "botsdk"."message" (
 insert into botsdk.__migrations (feature, migration) values ('core', '20261208100054_grey_cannonball');
 commit;
 
+-- core/20261209142318_noisy_mantis
+begin;
+ALTER TABLE "botsdk"."bot" ADD COLUMN "instructions" text;--> statement-breakpoint
+ALTER TABLE "botsdk"."bot_turn" ADD COLUMN "instructions" text;
+;
+insert into botsdk.__migrations (feature, migration) values ('core', '20261209142318_noisy_mantis');
+commit;
+
 -- notes/0001_note
 begin;
 create table botsdk.test_note (id text primary key, bot_id uuid references botsdk.bot(id) on delete cascade)

@@ -29,6 +29,7 @@ const bot = (id: string, name: string) => ({
   id,
   name,
   model: "openai:gpt-6-luna",
+  instructions: null,
   createdAt,
   pausedAt: null,
   turnStatus: null,

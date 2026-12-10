@@ -84,6 +84,7 @@ export {
   controlParts,
   createBot,
   renameBot,
+  setBotInstructions,
   exportBots,
   findBot,
   hasTurnUsingComputer,

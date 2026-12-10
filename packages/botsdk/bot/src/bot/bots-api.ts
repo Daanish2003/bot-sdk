@@ -26,6 +26,7 @@ import {
   listBots,
   recordBotChange,
   roomIdsOf,
+  setBotInstructions,
   uploadBotFile,
   userTurnStatus,
 } from "./conversation";
@@ -62,9 +63,9 @@ export function botsApi(sdk: BotSdkContext) {
       return createBot(sdk.db, userId, input, sdk.clock());
     },
 
-    /** Renames one of the user's Bots. */
+    /** Updates one of the user's Bots. */
     update: async ({ userId, ...rest }: WithUser<typeof updateBotInput>) => {
-      const { botId, name } = parseInput(updateBotInput, rest);
+      const { botId, name, instructions } = parseInput(updateBotInput, rest);
       const found = await findBot(sdk.db, userId, botId);
       if (!found) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
       const { conversationId } = found;
@@ -74,10 +75,18 @@ export function botsApi(sdk: BotSdkContext) {
           conversationId,
           ...(await roomIdsOf(db, botId)),
         ]);
-        const { updated, changed } = await renameBot(tx, userId, botId, name);
-        if (!changed) return { updated, conversations: [] };
-
+        const renamed = name === undefined ? undefined : await renameBot(tx, userId, botId, name);
+        const updated =
+          instructions === undefined && renamed
+            ? renamed.updated
+            : await setBotInstructions(tx, userId, botId, instructions || null);
         const at = sdk.clock();
+        if (!renamed?.changed) {
+          if (instructions === undefined) return { updated, conversations: [] };
+          await recordBotChange(tx, { conversationId }, "bot", botId, at);
+          return { updated, conversations: [conversationId] };
+        }
+
         await recordChange(tx, conversationId, { kind: botRenameChange, refId: botId, at });
         for (const id of conversations) {
           if (id !== conversationId) {

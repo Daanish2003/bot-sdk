@@ -15,6 +15,8 @@ export type PromptStartSection = {
   hash: string;
   /** The first message's Bot name as a value, including any line breaks. */
   botName?: string;
+  /** The Instructions in the first message, if it holds any. */
+  instructionsHash?: string;
 };
 
 /**

@@ -45,6 +45,7 @@ async function fixtureBot(): Promise<{
       id: uuidv7(),
       botId,
       botName: "Ada",
+      instructions: null,
       userId: user.id,
       conversationId: row!.conversationId,
       model,

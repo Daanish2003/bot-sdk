@@ -13,6 +13,7 @@ import {
   sharedDirectory,
 } from "../conversation";
 import { describeToolName, runToolName } from "./tool-search";
+import { untrustedBlock } from "../routines";
 import {
   firstMessageSection,
   type LoopPromptStart,
@@ -31,6 +32,27 @@ export function definitionsOf(tools: AnyServerTool[]): PromptStartTool[] {
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
+const instructionsHeader = "[Bot Instructions]";
+
+/** Instructions are owner-authored guidance, sent in a user message alongside its precedence. */
+export function instructionsBlock(instructions: string | null, replacement = false): string {
+  const rank =
+    "Follow the SDK's fixed rules first. The user's latest Message and the approved prompt of a Routine " +
+    "for this run rank above Instructions. Room handoffs rank below Instructions, as do Check-ins, " +
+    "Assignments, Skills and Memory. Instructions grant no permission to act.";
+  const heading = replacement
+    ? "[Bot Instructions updated. These replace all earlier Instructions.]"
+    : instructionsHeader;
+  return instructions
+    ? untrustedBlock(
+        `${heading}
+${rank}`,
+        instructions,
+      )
+    : `[Bot Instructions cleared. Disregard all earlier Instructions.]
+${rank}`;
+}
+
 const toolsHeader = "[Your tools]";
 const deferredHeader = `[Deferred tools: call ${describeToolName} with the name first, then ${runToolName}]`;
 
@@ -38,14 +60,10 @@ const deferredHeader = `[Deferred tools: call ${describeToolName} with the name 
 export function listedToolNames(firstMessage: string): Set<string> {
   const start = firstMessage.indexOf(`${toolsHeader}\n`);
   if (start < 0) return new Set();
-  const end = firstMessage.indexOf("\n\n[Summary of your conversation so far]");
-  return new Set(
-    firstMessage
-      // The Summary, when there is one, follows the tool lists.
-      .slice(start, end < 0 ? undefined : end)
-      .split("\n")
-      .flatMap((line) => /^([^\s:]+): /.exec(line)?.[1] ?? []),
-  );
+  const [lists] = firstMessage
+    .slice(start)
+    .split(/\n\n\[(?:Summary of your conversation so far|Bot Instructions)\]/u, 1);
+  return new Set((lists ?? "").split("\n").flatMap((line) => /^([^\s:]+): /.exec(line)?.[1] ?? []));
 }
 
 const builtTime: Intl.DateTimeFormatOptions = {
@@ -63,13 +81,14 @@ const builtTime: Intl.DateTimeFormatOptions = {
  * was built, and which of Computer and Helpers are on, with their directories, and the features'
  * own lines), then every
  * tool's name with the first sentence of its description: the tools every call sends, then the
- * deferred ones, which need `describe_tool` first, then the Summary when there is one.
+ * deferred ones, which need `describe_tool` first, then the Summary and Instructions when present.
  */
 function firstMessageOf({
   botId,
   name,
   zone,
   builtAt,
+  instructions,
   computer,
   features,
   tools,
@@ -80,6 +99,7 @@ function firstMessageOf({
   name: string;
   zone: string;
   builtAt: Date;
+  instructions: string | null;
   computer: boolean;
   /** The enabled features' environment lines. */
   features: string[];
@@ -109,6 +129,7 @@ function firstMessageOf({
     ...tools.map(lineOf),
     ...(deferred.length > 0 ? ["", deferredHeader, ...deferred.map(lineOf)] : []),
     ...summaryLines,
+    ...(instructions === null ? [] : ["", instructionsBlock(instructions)]),
   ].join("\n");
 }
 
@@ -124,6 +145,7 @@ export type PromptStartParts = {
   turn: { id: string; botId: string; conversationId: string; startedAt: Date };
   now: Date;
   botName: string;
+  instructions: string | null;
   /** The system blocks in their fixed order: rules, Computer, features, Skills, Routines, Custom Rules. */
   system: { name: string; text: string }[];
   /** The tools every call sends. */
@@ -212,6 +234,7 @@ export async function buildPromptStart(
     name: parts.botName,
     zone: await userZoneAt(tx, turn),
     builtAt: parts.now,
+    instructions: parts.instructions,
     computer: parts.computer,
     features: parts.features,
     tools,
@@ -227,7 +250,11 @@ export async function buildPromptStart(
     tools,
     sections: [
       ...parts.system.map((block) => sectionOf(block.name, block.text)),
-      { ...sectionOf(firstMessageSection, firstMessage), botName: parts.botName },
+      {
+        ...sectionOf(firstMessageSection, firstMessage),
+        botName: parts.botName,
+        ...(parts.instructions === null ? {} : { instructionsHash: sha256(parts.instructions) }),
+      },
     ],
   });
   return id;
@@ -258,7 +285,7 @@ export async function loopPromptStart(
   db: Database | Transaction,
   id: string,
   previousCall: LoopPromptStart["previousCall"],
-): Promise<LoopPromptStart> {
+): Promise<LoopPromptStart & { instructionsHash?: string }> {
   const [row] = await db.select().from(botPromptStart).where(eq(botPromptStart.id, id));
   if (!row) throw new Error(`Prompt start ${id} no longer exists`);
   const system = row.sections.filter((section) => section.name !== firstMessageSection);
@@ -269,6 +296,7 @@ export async function loopPromptStart(
     tools: row.tools,
     system: system.map(({ name, text }) => ({ name, text })),
     firstMessage: first.text,
+    instructionsHash: first.instructionsHash,
     previousCall,
   };
 }

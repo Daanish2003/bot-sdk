@@ -5,6 +5,7 @@ import { recordChange, retainedChanges } from "../src/chat/change-log";
 import { createMemoryPubSub, type PubSub } from "../src/chat/pubsub";
 import { defineFeature } from "../src/feature";
 import { bot } from "../src/storage";
+import { exportUserData } from "../src/user-data";
 import { uuidv7 } from "../src/lib/uuidv7";
 import { saveCredentials } from "../src/models/internal";
 import { botSdk, isTurnCall, stopBotRunners } from "@ai-chat/test-support/bot-turns";
@@ -30,6 +31,69 @@ async function aUser(deps: ReturnType<typeof createTestSdk>) {
 }
 
 describe("sdk.bots, called in-process with a userId (#895)", () => {
+  it("rejects an update with neither a name nor Instructions", async () => {
+    const deps = createTestSdk();
+    const { userId, client } = await aUser(deps);
+    const { id: botId } = await deps.bots.create({ userId, name: "Ada", model });
+
+    await expect(deps.bots.update({ userId, botId })).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+    await expect(client.bots.update({ botId })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("rejects Instructions Postgres cannot store", async () => {
+    const deps = createTestSdk();
+    const { userId } = await aUser(deps);
+    const { id: botId } = await deps.bots.create({ userId, name: "Ada", model });
+
+    await expect(
+      deps.bots.update({ userId, botId, instructions: "Use\u0000lists." }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("sets and clears Instructions through both SDK entry points", async () => {
+    const deps = createTestSdk();
+    const { userId, client } = await aUser(deps);
+    const { id: botId, instructions } = await deps.bots.create({ userId, name: "Ada", model });
+    expect(instructions).toBeNull();
+
+    const text = "a".repeat(8_000);
+    expect(await deps.bots.update({ userId, botId, instructions: text })).toMatchObject({
+      instructions: text,
+    });
+    expect((await client.bots.get({ botId })).bot.instructions).toBe(text);
+    await expect(client.bots.update({ botId, instructions: text + "a" })).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+    await expect(
+      deps.bots.update({ userId, botId, instructions: text + "a" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const other = await aUser(deps);
+    await expect(
+      other.client.bots.update({ botId, instructions: "Overwrite" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await client.bots.update({ botId, instructions: "" })).toMatchObject({
+      instructions: null,
+    });
+    expect((await deps.bots.get({ userId, botId })).bot.instructions).toBeNull();
+  }, 30_000);
+
+  it("keeps Instructions across a reset and includes them in the export", async () => {
+    const deps = createTestSdk();
+    const { userId, client } = await aUser(deps);
+    const { id: botId } = await deps.bots.create({ userId, name: "Ada", model });
+    const instructions = "Use dates with the month spelled out.";
+    await client.bots.update({ botId, instructions });
+
+    await deps.bots.reset({ userId, botId, name: "Ada" });
+
+    expect((await client.bots.get({ botId })).bot.instructions).toBe(instructions);
+    expect((await exportUserData(deps, userId)).bot).toMatchObject({
+      bots: [{ id: botId, instructions }],
+    });
+  }, 30_000);
+
   it("creates, lists and gets a Bot as its HTTP twins do", async () => {
     const deps = createTestSdk();
     const { userId, client } = await aUser(deps);
@@ -80,6 +144,42 @@ describe("sdk.bots, called in-process with a userId (#895)", () => {
       notFound,
     );
     expect(await deps.bots.list({ userId })).toEqual([]);
+  }, 30_000);
+});
+
+describe("Instructions in a running Turn", () => {
+  afterEach(stopBotRunners);
+
+  it("keeps the starting Instructions when an edit arrives during the Turn", async () => {
+    const say = (text: string, endTurn: boolean) =>
+      round(toolCall({ name: "send_to_user", input: { text, endTurn } }));
+    const fake = createFakeAdapter({
+      manual: true,
+      rounds: [say("Working", false), say("Done", true), say("Ready", true)],
+    });
+    const { deps } = await botSdk({ adapterFor: () => fake.adapter });
+    const { userId } = await aUser(deps);
+    const { id: botId } = await deps.bots.create({ userId, name: "Ada", model });
+    const oldText = "Write brief replies.";
+    const newText = "Write long replies.";
+    await deps.bots.update({ userId, botId, instructions: oldText });
+
+    const saved = await deps.bots.send({ userId, botId, id: uuidv7(), text: "Begin." });
+    await expect.poll(() => fake.calls.filter(isTurnCall).length, { timeout: 10_000 }).toBe(1);
+    await deps.bots.update({ userId, botId, instructions: newText });
+    const released = fake.releaseAll();
+    for await (const event of followSaved(getTestDb(), saved)) void event;
+    const calls = fake.calls.filter(isTurnCall);
+    expect(calls).toHaveLength(2);
+    for (const call of calls) {
+      expect(JSON.stringify(call.messages)).toContain(oldText);
+      expect(JSON.stringify(call.messages)).not.toContain(newText);
+    }
+
+    const next = await deps.bots.send({ userId, botId, id: uuidv7(), text: "Continue." });
+    for await (const event of followSaved(getTestDb(), next)) void event;
+    await released;
+    expect(fake.calls.filter(isTurnCall).at(-1)?.messages.at(-1)?.content).toContain(newText);
   }, 30_000);
 });
 

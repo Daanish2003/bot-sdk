@@ -93,6 +93,7 @@ const seedGet = (queryClient: QueryClient, client: BotSdkClient, turns: BotTurnP
       id: "b2",
       name: "Ada",
       model: "openai:gpt-6-luna",
+      instructions: null,
       createdAt,
       pausedAt: null,
       turnStatus: "complete" as const,

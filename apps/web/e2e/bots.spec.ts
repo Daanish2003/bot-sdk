@@ -258,3 +258,38 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole("heading", { name: "Guide", exact: true })).toBeVisible();
   });
 }
+
+for (const width of [1440, 390]) {
+  test(`Instructions are saved as a draft at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signInAsSeededUserWithModel(page);
+    await createBot(page, "Scout");
+    const settings = page.getByRole("button", { name: "Bot settings" });
+    const panel = page.getByRole("complementary", { name: "Bot settings" });
+    const section = panel.getByRole("button", { name: "Instructions", exact: true });
+    const field = panel.getByRole("textbox", { name: "Instructions", exact: true });
+    const save = panel.getByRole("button", { name: "Save Instructions" });
+
+    await settings.click();
+    await expect(panel).toBeVisible();
+    expect((await panel.boundingBox())?.width).toBe(width === 390 ? width : 384);
+    await section.click();
+    await expect(
+      panel.getByText(/rules that must be enforced belong in Custom Rules/i),
+    ).toBeVisible();
+    await field.fill("Keep replies short.");
+    await page.reload();
+    await settings.click();
+    await section.click();
+    await expect(field).toHaveValue("");
+
+    await field.fill("Use short paragraphs.");
+    await save.click();
+    await expect(field).toBeEditable();
+    await expect(save).toBeDisabled();
+    await page.reload();
+    await settings.click();
+    await section.click();
+    await expect(field).toHaveValue("Use short paragraphs.");
+  });
+}

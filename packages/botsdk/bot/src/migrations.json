@@ -110,5 +110,9 @@
   {
     "name": "20261208100054_grey_cannonball",
     "sql": "CREATE INDEX \"message_conversation_id_created_at_id_idx\" ON \"botsdk\".\"message\" (\"conversation_id\",\"created_at\" DESC NULLS LAST,\"id\" DESC NULLS LAST);"
+  },
+  {
+    "name": "20261209142318_noisy_mantis",
+    "sql": "ALTER TABLE \"botsdk\".\"bot\" ADD COLUMN \"instructions\" text;--> statement-breakpoint\nALTER TABLE \"botsdk\".\"bot_turn\" ADD COLUMN \"instructions\" text;"
   }
 ]

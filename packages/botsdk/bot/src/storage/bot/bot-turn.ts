@@ -39,6 +39,8 @@ export const botTurn = botsdkSchema.table(
   {
     /** uuidv7, generated in app code. */
     id: uuid("id").primaryKey(),
+    /** The Bot's Instructions when this Turn was created, including across retries. */
+    instructions: text("instructions"),
     botId: uuid("bot_id")
       .notNull()
       .references((): AnyPgColumn => bot.id, { onDelete: "cascade" }),

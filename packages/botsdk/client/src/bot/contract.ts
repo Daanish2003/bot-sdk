@@ -50,6 +50,7 @@ export type Bot = {
   id: string;
   name: string;
   model: string;
+  instructions: string | null;
   createdAt: Date;
   pausedAt: Date | null;
 };
@@ -141,7 +142,15 @@ export const createBotInput = z.object({
 
 /** The input of the methods that act on one of the user's Bots, besides `userId`. */
 export const botInput = z.object({ botId: z.uuid() });
-export const updateBotInput = botInput.extend({ name: botName });
+export const botInstructionsLimit = 8_000;
+export const updateBotInput = botInput
+  .extend({
+    name: botName.optional(),
+    instructions: storable(z.string().max(botInstructionsLimit)).nullable().optional(),
+  })
+  .refine((input) => input.name !== undefined || input.instructions !== undefined, {
+    error: "An update needs a name or Instructions",
+  });
 export const botThreadInput = botInput.extend({ page: threadPage });
 
 /**
