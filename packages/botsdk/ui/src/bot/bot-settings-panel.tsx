@@ -4,9 +4,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { botInstructionsLimit, type Bot } from "@botsdk/client/bot/contract";
 import { useChatAdapter, useI18n } from "@botsdk/react/provider";
 import { serverErrorText } from "@botsdk/react/rpc-error";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDownIcon, XIcon } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
+
+import { ModelPicker } from "../models/shell/model-picker";
 
 export function BotSettingsPanel({ bot, id, close }: { bot: Bot; id: string; close: () => void }) {
   const { orpc } = useChatAdapter();
@@ -17,7 +19,12 @@ export function BotSettingsPanel({ bot, id, close }: { bot: Bot; id: string; clo
   const generalId = useId();
   const [generalOpen, setGeneralOpen] = useState(true);
   const [draftName, setDraftName] = useState<string>();
+  const [draftModel, setDraftModel] = useState<string>();
   const name = draftName ?? bot.name;
+  const model = draftModel ?? bot.model;
+  const models = useQuery(orpc.models.list.queryOptions());
+  const modelUnavailable =
+    models.data?.models.some((available) => available.id === model) === false;
   const instructionsId = useId();
   const [instructionsOpen, setInstructionsOpen] = useState(false);
   const [draftInstructions, setDraftInstructions] = useState<string>();
@@ -47,14 +54,23 @@ export function BotSettingsPanel({ bot, id, close }: { bot: Bot; id: string; clo
           queryClient.invalidateQueries({ queryKey: orpc.rooms.key() }),
         ]);
         setDraftName(undefined);
+        setDraftModel(undefined);
       },
     }),
   );
 
-  const canSave = name.trim() !== "" && name.trim() !== bot.name && !update.isPending;
+  const nameChanged = name.trim() !== bot.name;
+  const modelChanged = model !== bot.model;
+  const canSave = name.trim() !== "" && (nameChanged || modelChanged) && !update.isPending;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (canSave) update.mutate({ botId: bot.id, name });
+    if (canSave) {
+      update.mutate({
+        botId: bot.id,
+        ...(nameChanged && { name }),
+        ...(modelChanged && { model }),
+      });
+    }
   };
 
   return (
@@ -103,6 +119,41 @@ export function BotSettingsPanel({ bot, id, close }: { bot: Bot; id: string; clo
             <p id={`${nameId}-hint`} className="text-sm text-muted-foreground">
               {t("bots.renameHint")}
             </p>
+            <div className="flex min-w-0 flex-col items-start gap-1">
+              <p className="text-sm font-medium">{t("shell.model")}</p>
+              <ModelPicker
+                value={model}
+                models={models.data?.models ?? []}
+                onSelect={setDraftModel}
+                invalid={modelUnavailable}
+                disabled={!models.data || update.isPending}
+              />
+              {models.isPending && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {t("bots.loadingModels")}
+                </p>
+              )}
+              {models.isError && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <p role="alert" className="text-sm text-destructive">
+                    {serverErrorText(i18n, models.error)}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void models.refetch()}
+                  >
+                    {t("bots.retryModels")}
+                  </Button>
+                </div>
+              )}
+              {modelUnavailable && (
+                <p className="text-sm text-muted-foreground">
+                  {t("error.modelNotAvailable", { model })}
+                </p>
+              )}
+            </div>
             {update.isError && (
               <p role="alert" className="text-sm text-destructive">
                 {serverErrorText(i18n, update.error)}

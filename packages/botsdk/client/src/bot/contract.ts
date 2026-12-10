@@ -146,11 +146,14 @@ export const botInstructionsLimit = 8_000;
 export const updateBotInput = botInput
   .extend({
     name: botName.optional(),
+    model: z.string().optional(),
     instructions: storable(z.string().max(botInstructionsLimit)).nullable().optional(),
   })
-  .refine((input) => input.name !== undefined || input.instructions !== undefined, {
-    error: "An update needs a name or Instructions",
-  });
+  .refine(
+    (input) =>
+      input.name !== undefined || input.model !== undefined || input.instructions !== undefined,
+    { error: "Give at least one Bot setting to update" },
+  );
 export const botThreadInput = botInput.extend({ page: threadPage });
 
 /**

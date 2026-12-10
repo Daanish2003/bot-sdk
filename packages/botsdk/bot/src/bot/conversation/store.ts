@@ -276,38 +276,30 @@ async function requireAvailableBotName(
   }
 }
 
-/** Renames the user's Bot, keeping its Conversation and Channel accounts. */
-export async function renameBot(
+/** Saves the Bot's settings in one write. */
+export async function updateBot(
   tx: Transaction,
   userId: string,
   botId: string,
-  name: string,
-): Promise<{ updated: Bot; changed: boolean }> {
+  { name, model, instructions }: { name?: string; model?: string; instructions?: string | null },
+): Promise<{ updated: Bot; renamed: boolean; changed: boolean }> {
   await lockBotNames(tx, userId);
   const owned = and(eq(bot.userId, userId), eq(bot.id, botId));
   const [current] = await tx.select(botColumns).from(bot).where(owned);
   if (!current) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
-  if (current.name === name) return { updated: current, changed: false };
-  await requireAvailableBotName(tx, userId, name, botId);
-  const [updated] = await tx.update(bot).set({ name }).where(owned).returning(botColumns);
-  if (!updated) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
-  return { updated, changed: true };
-}
-
-/** Changes only the Instructions of the user's Bot. */
-export async function setBotInstructions(
-  tx: Transaction,
-  userId: string,
-  botId: string,
-  instructions: string | null,
-): Promise<Bot> {
+  const renamed = name !== undefined && current.name !== name;
+  const modelChanged = model !== undefined && current.model !== model;
+  const instructionsChanged = instructions !== undefined && current.instructions !== instructions;
+  const changed = renamed || modelChanged || instructionsChanged;
+  if (!changed) return { updated: current, renamed, changed };
+  if (renamed) await requireAvailableBotName(tx, userId, name, botId);
   const [updated] = await tx
     .update(bot)
-    .set({ instructions })
-    .where(and(eq(bot.userId, userId), eq(bot.id, botId)))
+    .set({ name, model, instructions })
+    .where(owned)
     .returning(botColumns);
   if (!updated) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
-  return updated;
+  return { updated, renamed, changed };
 }
 
 /**
