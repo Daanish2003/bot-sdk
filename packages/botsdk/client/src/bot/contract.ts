@@ -153,6 +153,22 @@ export const botStopInput = z.object({ botId: z.uuid(), conversationId: z.uuid()
 /** `bots.reset`'s input, besides `userId`: the Bot, and its name typed to confirm (spec #1007). */
 export const resetBotInput = z.object({ botId: z.uuid(), name: z.string().max(100) });
 
+/** The Bot's exact name must be supplied to delete it permanently. */
+export const deleteBotInput = z.object({ botId: z.uuid(), name: z.string().max(100) });
+
+/** Counts shown before a permanent Bot delete. */
+export type BotDeletePreview = {
+  conversations: number;
+  messages: number;
+  helpers: number;
+  approvals: number;
+  routines: number;
+  checkIns: number;
+  channelAccounts: number;
+  emailAddresses: number;
+  ruleProposals: number;
+};
+
 /** `conversations.changes`' input, besides `userId`. */
 export const conversationChangesInput = z.object({
   conversationId: z.uuid(),
@@ -360,6 +376,8 @@ const bots = {
    * gets a reset mark. `name` must be the Bot's name. Another user's Bot is not found.
    */
   reset: oc.input(resetBotInput).output(type<void>()),
+  deletePreview: oc.input(botInput).output(type<BotDeletePreview>()),
+  delete: oc.input(deleteBotInput).output(type<void>()),
   /**
    * One of the user's Bots' Tasks view (spec #1007): In progress, Scheduled and Done, in one read.
    * Another user's Bot is not found.

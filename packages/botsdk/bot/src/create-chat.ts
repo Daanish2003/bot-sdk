@@ -709,6 +709,8 @@ const botApiKeys: Record<keyof BotApi, true> = {
   pause: true,
   resume: true,
   reset: true,
+  delete: true,
+  deletePreview: true,
   tasks: true,
   warm: true,
   choose: true,

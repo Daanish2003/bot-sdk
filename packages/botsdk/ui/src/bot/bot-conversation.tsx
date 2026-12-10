@@ -67,11 +67,13 @@ import { WarmLine } from "./warm-line";
  */
 export function BotConversation({
   botId,
+  onDeleted,
   headerEnd,
   afterTurn,
   controls,
 }: {
   botId: string;
+  onDeleted?: () => void | Promise<void>;
   /** Header buttons the Host adds after the Bot's own, such as the `memory` plugin's Memory popover. */
   headerEnd?: ReactNode;
   /**
@@ -87,6 +89,7 @@ export function BotConversation({
     <BotConversationView
       key={botId}
       botId={botId}
+      onDeleted={onDeleted}
       headerEnd={headerEnd}
       afterTurn={afterTurn}
       controls={controls}
@@ -104,11 +107,13 @@ function goneFiles(refusal: unknown, files: SentFile[]): Set<string> {
 
 function BotConversationView({
   botId,
+  onDeleted,
   headerEnd,
   afterTurn,
   controls,
 }: {
   botId: string;
+  onDeleted?: () => void | Promise<void>;
   headerEnd?: ReactNode;
   afterTurn?: (turn: BotTurnProvenance) => ReactNode;
   controls?: RichControlRenderers;
@@ -772,7 +777,9 @@ function BotConversationView({
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       {conversation}
-      {settingsOpen && <BotSettingsPanel bot={bot} id={settingsId} close={closeSettings} />}
+      {settingsOpen && (
+        <BotSettingsPanel bot={bot} id={settingsId} close={closeSettings} onDeleted={onDeleted} />
+      )}
     </div>
   );
 }

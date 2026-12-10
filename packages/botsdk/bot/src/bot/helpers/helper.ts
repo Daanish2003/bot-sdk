@@ -486,6 +486,16 @@ export async function closeScreen(
   deps: BotSdkContext,
   helper: Pick<HelperFacts, "id" | "userId" | "screen">,
 ) {
+  await closeScreenIfUnclaimed(deps, helper).catch((caught) =>
+    deps.logger.error(`Closing the Screen of ${helper.id} failed`, caught),
+  );
+}
+
+/** Like closeScreen, but propagates errors so Bot delete can retry before removing its profile. */
+export async function closeScreenIfUnclaimed(
+  deps: BotSdkContext,
+  helper: Pick<HelperFacts, "id" | "userId" | "screen">,
+) {
   const slot = helper.screen;
   if (slot === null) return;
   await withScreenLease(deps, helper.userId, slot, async () => {
@@ -517,7 +527,7 @@ export async function closeScreen(
       .limit(1);
     if (demonstration) return;
     await computerOf(deps, helper.userId).closeScreen(slot);
-  }).catch((caught) => deps.logger.error(`Closing the Screen of ${helper.id} failed`, caught));
+  });
 }
 
 /** The Helper's model input: its task, as the only user turn. */

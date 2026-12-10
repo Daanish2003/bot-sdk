@@ -17,6 +17,8 @@ export const errorMessages = {
     "The Room’s recipients changed. Check who will receive your message and try again.",
   "error.roomOneBot": "This Room has one Bot left. Add a Bot or delete the Room.",
   "error.roomNameClash": "Two Bots in a Room can't share a name.",
+  "error.botDeleteName": "Type the Bot's name to delete it.",
+  "error.botDeleteDependencies": "This Bot belongs to a Room or has Assignments.",
   "error.botResetName": "Type the Bot's name to reset it.",
   "error.secretTooShort": ({ min }: { min: number }) =>
     `That value is too short to keep out of output: use at least ${min} characters.`,

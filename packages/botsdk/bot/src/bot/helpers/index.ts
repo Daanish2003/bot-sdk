@@ -13,6 +13,7 @@ export {
   helperStoppedJob,
   cancelUserHelpers,
   closeScreen,
+  closeScreenIfUnclaimed,
   computerUseHelperPrompt,
   computerUseHelperTakenError,
   computerUseModelError,

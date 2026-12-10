@@ -159,7 +159,7 @@ export async function discardUnstarted(
  * skipped with `reason` and its running Turn stops the way Stop stops it; all its Helpers stop.
  * Call the runner's `wake()` once `tx` has committed.
  */
-async function haltBot(
+export async function haltBot(
   deps: BotSdkContext,
   tx: Transaction,
   found: { id: string; conversationId: string },

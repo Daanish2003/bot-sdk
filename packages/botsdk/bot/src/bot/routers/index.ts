@@ -46,6 +46,12 @@ const bots = os.bots.router({
   resume: os.bots.resume.handler(({ context, input }) =>
     context.sdk.bots.resume({ ...input, userId: context.user.id }),
   ),
+  deletePreview: os.bots.deletePreview.handler(({ context, input }) =>
+    context.sdk.bots.deletePreview({ ...input, userId: context.user.id }),
+  ),
+  delete: os.bots.delete.handler(({ context, input }) =>
+    context.sdk.bots.delete({ ...input, userId: context.user.id }),
+  ),
   reset: os.bots.reset.handler(({ context, input }) =>
     context.sdk.bots.reset({ ...input, userId: context.user.id }),
   ),
