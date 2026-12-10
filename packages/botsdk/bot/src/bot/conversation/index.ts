@@ -83,7 +83,7 @@ export {
   controlOf,
   controlParts,
   createBot,
-  renameBot,
+  updateBot,
   exportBots,
   findBot,
   hasTurnUsingComputer,

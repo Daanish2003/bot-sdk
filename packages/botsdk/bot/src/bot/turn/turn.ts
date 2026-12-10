@@ -32,7 +32,6 @@ import {
   botTurnJobName,
   handToStoppedTurn,
   hintBotThread,
-  isPaused,
   lockConversation,
   lockConversationsInOrder,
   lockTurnConversations,
@@ -147,25 +146,32 @@ export async function sendToBot(
   }
   const found = await findBot(deps.db, userId, botId);
   if (!found) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
-  const call = await deps.models.resolveModelCall(userId, found.model);
-  if (!call) {
-    throw rpcError(
-      "BAD_REQUEST",
-      "error.modelNotAvailable",
-      `"${found.model}" is not an available Model`,
-      { model: found.model },
-    );
-  }
+  const preparedCall = await deps.models.resolveModelCall(userId, found.model);
 
   const sent = await deps.db.transaction(async (tx) => {
     // The Conversation's row lock first, as in every transaction that starts or ends a Turn.
     await lockConversation(tx, found.conversationId);
+    const current = await findBot(tx, userId, botId);
+    if (!current) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
+    // A settings save may have changed the Model while the send was preparing.
+    const call =
+      current.model === found.model
+        ? preparedCall
+        : await deps.models.resolveModelCall(userId, current.model);
+    if (!call) {
+      throw rpcError(
+        "BAD_REQUEST",
+        "error.modelNotAvailable",
+        `"${current.model}" is not an available Model`,
+        { model: current.model },
+      );
+    }
     // A repeat of an earlier send (#498) is checked before the Quota, so a retry is never refused
     // while its own Turn runs or once the Quota is spent. It saves nothing and re-joins its Turn.
     const earlier = await seenMessage(tx, found.conversationId, id);
     if (earlier) return { userMessage: earlier, started: false, ended: false };
     // A paused Bot takes no Message (spec #1007), and saves none.
-    if (await isPaused(tx, botId)) {
+    if (current.pausedAt) {
       throw rpcError("CONFLICT", "error.botPaused", "Bot is paused. Resume to send.");
     }
     // A Turn on Host credentials is refused once its Quota's window has spent the budget (ADR 0007),
