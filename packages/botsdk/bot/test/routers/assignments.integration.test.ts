@@ -353,7 +353,9 @@ describe("assigning work to a Bot", () => {
     "hands work to another Bot sharing the caller's name, as that isn't itself",
     async () => {
       const { client, bots: b, tell } = await bots({ Twin: [assign("Twin"), quiet, quiet] });
-      const other = await client.bots.create({ name: "Twin", model });
+      const other = await client.bots.create({ name: "Other Twin", model });
+      // Seed a duplicate name that could have been stored before names had to be unique.
+      await getTestDb().update(bot).set({ name: "Twin" }).where(eq(bot.id, other.id));
 
       await tell("Twin", "Hand it on.");
 

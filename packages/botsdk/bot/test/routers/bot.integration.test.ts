@@ -128,9 +128,11 @@ describe("the bot plugin's user data", () => {
     expect(await conversationOf(kept.id)).toMatchObject({ kind: "bot" });
   });
 
-  it("exports the user's Bots with their Messages", async () => {
+  it("exports the user's Bots with their Instructions and Messages", async () => {
     const { user, client, deps } = await signedIn();
     const created = await client.bots.create({ name: "Ada", model });
+    const instructions = "Keep replies short.";
+    await client.bots.update({ botId: created.id, instructions });
     const botConversation = await conversationOf(created.id);
     const sent = await insertMessage({
       conversationId: botConversation!.id,
@@ -147,6 +149,7 @@ describe("the bot plugin's user data", () => {
         id: created.id,
         name: "Ada",
         model,
+        instructions,
         createdAt: created.createdAt,
         pausedAt: null,
         messages: [

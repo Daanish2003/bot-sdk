@@ -163,7 +163,8 @@ async function userWith(
     verified: true,
   });
   const client = chatRpc({ user, deps });
-  const newBot = async () => (await client.bots.create({ name: "Ada", model })).id;
+  let botCount = 0;
+  const newBot = async () => (await client.bots.create({ name: `Bot ${++botCount}`, model })).id;
   return { turnFake, helperFake, computerFake, deps, client, user, newBot };
 }
 

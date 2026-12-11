@@ -959,7 +959,7 @@ describe("deleting", () => {
     const created = await createBot(
       getTestDb(),
       user.id,
-      { name: "Ada", model: "openai:gpt-6-luna" },
+      { name: "Grace", model: "openai:gpt-6-luna" },
       new Date(),
     );
     await handle.writeFile(`/home/user/bots/${created.id}/work.txt`, "mine");
