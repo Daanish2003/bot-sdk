@@ -185,6 +185,7 @@ export type BotDeletePreview = {
   channelAccounts: number;
   emailAddresses: number;
   ruleProposals: number;
+  assignments: number;
   rooms: z.infer<typeof roomToDeleteSchema>[];
 };
 

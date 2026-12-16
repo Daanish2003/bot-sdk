@@ -491,10 +491,12 @@ export async function closeScreen(
   );
 }
 
-/** Like closeScreen, but propagates errors so Bot delete can retry before removing its profile. */
+/** Closes under the lease if no other holder is live. With no id, every live holder is protected.
+ * Propagates errors so Bot deletion can retry before removing its profile.
+ */
 export async function closeScreenIfUnclaimed(
   deps: BotSdkContext,
-  helper: Pick<HelperFacts, "id" | "userId" | "screen">,
+  helper: Pick<HelperFacts, "userId" | "screen"> & { id?: string },
 ) {
   const slot = helper.screen;
   if (slot === null) return;
@@ -508,7 +510,7 @@ export async function closeScreenIfUnclaimed(
           eq(bot.userId, helper.userId),
           eq(botHelper.screen, slot),
           inArray(botHelper.status, ["running", "waiting"]),
-          ne(botHelper.id, helper.id),
+          helper.id ? ne(botHelper.id, helper.id) : undefined,
         ),
       )
       .limit(1);
@@ -521,7 +523,7 @@ export async function closeScreenIfUnclaimed(
           eq(botDemonstration.userId, helper.userId),
           eq(botDemonstration.screen, slot),
           inArray(botDemonstration.state, [...liveDemonstrationStates]),
-          ne(botDemonstration.id, helper.id),
+          helper.id ? ne(botDemonstration.id, helper.id) : undefined,
         ),
       )
       .limit(1);

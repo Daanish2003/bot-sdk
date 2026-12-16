@@ -203,6 +203,7 @@ it("removes the Conversation and Bot data, cancels outstanding work and keeps sp
     channelAccounts: 1,
     emailAddresses: 1,
     ruleProposals: 1,
+    assignments: 0,
     rooms: [],
   });
   await expect(client.bots.deletePreview({ botId })).resolves.toEqual(preview);
@@ -398,6 +399,7 @@ it.each(["SDK", "HTTP"] as const)("deletes a Bot from its Rooms through %s", asy
   ).rejects.toMatchObject({ code: "CONFLICT", data: { code: "error.botDeleteRoomsChanged" } });
   const preview = await sdk.bots.deletePreview({ userId, botId });
   expect(preview).toMatchObject({
+    messages: 1,
     rooms: [{ conversationId: solo.conversationId, name: "Last Bot" }],
   });
   await expect(client.bots.deletePreview({ botId })).resolves.toEqual(preview);
@@ -485,6 +487,11 @@ it.each(["SDK", "HTTP"] as const)(
     expect(await sdk.assignments.list({ userId, botId })).toMatchObject([
       { title: "Cancel me", status: "open", parent: { id: parent!.id } },
     ]);
+
+    await expect(sdk.bots.deletePreview({ userId, botId })).resolves.toMatchObject({
+      assignments: 1,
+    });
+    await expect(client.bots.deletePreview({ botId })).resolves.toMatchObject({ assignments: 1 });
 
     if (entry === "HTTP") await sdk.bots.pause({ userId, botId: scout.id });
     if (entry === "SDK") await sdk.bots.delete({ userId, botId, name: "Ada" });

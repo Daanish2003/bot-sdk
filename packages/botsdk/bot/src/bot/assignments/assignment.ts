@@ -27,6 +27,7 @@ import {
   notInArray,
   or,
   sql,
+  type SQLWrapper,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
@@ -115,7 +116,26 @@ export const assignmentOutcomeInput = z
 const assignmentCancelPrefix = "assignment_cancel:";
 // A deleted assignee's Assignment row is gone. Its result Trigger carries the chain context.
 const deletedAssigneePrefix = "assignment_deleted:";
-const deletedAssigneeNotice = `${deletedAssigneePrefix}[0-9a-f-]{36}:[0-9]+:(-|[0-9a-f-]{36})`;
+const deletedAssigneeOriginalId = `^${deletedAssigneePrefix}[0-9a-f-]{36}:[0-9]+:(-|[0-9a-f-]{36})$`;
+
+function deletedAssigneeTriggerId(row: {
+  id: string;
+  depth: number;
+  parentAssignmentId: string | null;
+}) {
+  return `${deletedAssigneePrefix}${row.id}:${row.depth}:${row.parentAssignmentId ?? "-"}`;
+}
+
+function deletedAssigneeContext(id: string) {
+  if (!id.startsWith(deletedAssigneePrefix)) return [];
+  // Replays may append a suffix after the parent id.
+  const [, , depth, parentId] = id.split(":");
+  return [{ depth: Number(depth), parentId: parentId === "-" ? undefined : parentId }];
+}
+
+function matchesDeletedAssigneeReplay(replayId: SQLWrapper, originalId: SQLWrapper) {
+  return or(eq(replayId, originalId), sql`${replayId} like ${originalId} || ':%'`);
+}
 
 /** How the first line of an Assignment's Trigger text ends, naming it. */
 const quotedTitle = (title: string) => JSON.stringify(title);
@@ -365,12 +385,7 @@ export async function assignmentsOfTurn(
   let apart = false;
   const notices = triggers.filter((row) => row.source === "assignment");
   if (notices.length > 0) {
-    const deletions = notices
-      .filter(({ id }) => id.startsWith(deletedAssigneePrefix))
-      .map(({ id }) => {
-        const [, , depth, parentId] = id.split(":");
-        return { depth: Number(depth), parentId: parentId === "-" ? undefined : parentId };
-      });
+    const deletions = notices.flatMap(({ id }) => deletedAssigneeContext(id));
     const parentIds = deletions.flatMap(({ parentId }) => (parentId ? [parentId] : []));
     const liveParents =
       parentIds.length > 0
@@ -1056,7 +1071,7 @@ async function missedResults(db: Database | Transaction, botId: string): Promise
       and(
         eq(botTrigger.botId, botId),
         eq(botTrigger.source, "assignment"),
-        sql`${botTrigger.id} ~ ${"^" + deletedAssigneeNotice + "$"}`,
+        sql`${botTrigger.id} ~ ${deletedAssigneeOriginalId}`,
         isNotNull(botTrigger.text),
         notExists(
           db
@@ -1067,7 +1082,7 @@ async function missedResults(db: Database | Transaction, botId: string): Promise
               and(
                 eq(replay.botId, botId),
                 isNull(replay.skippedAt),
-                or(eq(replay.id, botTrigger.id), sql`${replay.id} like ${botTrigger.id} || ':%'`),
+                matchesDeletedAssigneeReplay(replay.id, botTrigger.id),
                 or(
                   noResetAfter(db, { botId }, replay.receivedAt),
                   and(lte(replay.receivedAt, botTurn.startedAt), isNotNull(botTurn.usage)),
@@ -1682,6 +1697,10 @@ async function moveToCancelled(
 const openAssignmentsTo = (botId: string) =>
   and(eq(botAssignment.assignedBotId, botId), notInArray(botAssignment.status, endedStatuses));
 
+export async function countOpenAssignmentsTo(db: Database, botId: string): Promise<number> {
+  return db.$count(botAssignment, openAssignmentsTo(botId));
+}
+
 /** The assigners' 1:1 Conversations to lock alongside the deleted Bot's. */
 export async function assignmentDeletionRecipients(tx: Database | Transaction, botId: string) {
   const rows = await tx
@@ -1748,7 +1767,7 @@ export async function cancelAssignmentsForDeletedBot(
         now,
       );
     const trigger = {
-      id: `${deletedAssigneePrefix}${row.id}:${row.depth}:${parentAssignmentId ?? "-"}`,
+      id: deletedAssigneeTriggerId(row),
       botId: assignerBotId,
       conversationId: assignerConversationId,
       source: "assignment" as const,

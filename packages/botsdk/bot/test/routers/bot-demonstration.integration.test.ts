@@ -348,6 +348,42 @@ describe("watch_user's Screen", { timeout: 30_000 }, () => {
     expect(commands.slice(0, removed)).toContain(`${screenScript} stop 1`);
   });
 
+  it.each([false, true])(
+    "retries a failed Stop close on delete unless the slot has a new holder (reused: %s)",
+    async (reused) => {
+      let closes = 0;
+      const { botId, client, computerFake, newBot, pass, send, deps, user } = await botWith(
+        [round(watchUser(), ends()), round(watchUser(), ends())],
+        {
+          onCommand: async ({ command }) => {
+            if (command === `${screenScript} stop 1` && ++closes === 1) return { exitCode: 1 };
+          },
+        },
+      );
+      await send("let me show you");
+      expect(await stateOf(botId)).toBe("recording");
+
+      await deps.bots.stopTurns({ userId: user.id });
+      expect(await stateOf(botId)).toBe("cancelled");
+      expect(closes).toBe(1);
+
+      const keeper = reused ? await newBot("Keeper") : undefined;
+      if (keeper) {
+        await send("show something else", keeper);
+        expect(await demonstrationsOf(keeper)).toMatchObject([{ screen: 1, state: "recording" }]);
+      }
+
+      await client.bots.delete({ botId, name: "Ada" });
+      await pass(1);
+
+      expect(
+        computerFake.callsOf("run").some(({ command }) => command.startsWith("rm -rf -- ")),
+      ).toBe(true);
+      expect(closes).toBe(reused ? 1 : 2);
+      if (keeper) expect(await stateOf(keeper)).toBe("recording");
+    },
+  );
+
   it("cancels the Demonstration and closes the Screen when it won't open", async () => {
     let botId = "";
     const { client, computerFake, send, ...setup } = await botWith(
