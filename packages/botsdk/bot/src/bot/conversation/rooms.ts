@@ -285,7 +285,7 @@ export async function roomDeliveryMembers(
  * than two Bots, another user's Bot, or two Bots of the same name (a mention names one) is refused.
  */
 export async function createRoom(
-  db: Database,
+  tx: Transaction,
   userId: string,
   { name, botIds }: { name: string; botIds: string[] },
   now: Date,
@@ -294,7 +294,8 @@ export async function createRoom(
   if (ids.length < 2) {
     throw rpcError("BAD_REQUEST", "error.roomTooFewBots", "A Room needs at least two Bots");
   }
-  const owned = await db
+  const conversationId = uuidv7();
+  const owned = await tx
     .select({ id: bot.id, name: bot.name })
     .from(bot)
     .where(and(eq(bot.userId, userId), inArray(bot.id, ids)));
@@ -304,27 +305,24 @@ export async function createRoom(
   if (names.size !== owned.length) {
     throw rpcError("BAD_REQUEST", "error.roomNameClash", "Two Bots in a Room share a name");
   }
-  const conversationId = uuidv7();
-  await db.transaction(async (tx) => {
-    await tx.insert(conversation).values({
-      id: conversationId,
-      userId,
-      kind: botKind,
-      title: name,
-      lastMessageAt: now,
-      createdAt: now,
-    });
-    // Joined a millisecond apart, so the members list in the order they were picked.
-    await tx.insert(botRoomMember).values(
-      ids.map((botId, index) => ({
-        conversationId,
-        botId,
-        lead: index === 0,
-        joinedAt: new Date(now.getTime() + index),
-      })),
-    );
+  await tx.insert(conversation).values({
+    id: conversationId,
+    userId,
+    kind: botKind,
+    title: name,
+    lastMessageAt: now,
+    createdAt: now,
   });
-  return findRoom(db, userId, conversationId);
+  // Joined a millisecond apart, so the members list in the order they were picked.
+  await tx.insert(botRoomMember).values(
+    ids.map((botId, index) => ({
+      conversationId,
+      botId,
+      lead: index === 0,
+      joinedAt: new Date(now.getTime() + index),
+    })),
+  );
+  return findRoom(tx, userId, conversationId);
 }
 
 /** A Room as a Turn in it reads it: its name, and its members with their reset points. */

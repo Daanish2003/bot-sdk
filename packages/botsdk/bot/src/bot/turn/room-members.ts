@@ -35,10 +35,11 @@ async function inRoom<T>(
   userId: string,
   conversationId: string,
   change: (tx: Transaction, members: Member[], now: Date) => Promise<T>,
+  joiningBotId?: string,
 ): Promise<T> {
   await findRoom(deps.db, userId, conversationId);
   const result = await deps.db.transaction(async (tx) => {
-    await lockRoom(tx, conversationId);
+    await lockRoom(tx, conversationId, joiningBotId);
     const room = await roomOf(tx, conversationId);
     if (!room) throw rpcError("NOT_FOUND", "error.roomNotFound", "Room not found");
     return change(tx, room.members, deps.clock());
@@ -52,7 +53,7 @@ async function inRoom<T>(
  * Takes the row lock of Room `conversationId` and of its members' 1:1 Conversations, in id order
  * (`lockConversationSet`): a member's Room Turn that a change here cancels writes its 1:1 too.
  */
-async function lockRoom(tx: Transaction, conversationId: string) {
+async function lockRoom(tx: Transaction, conversationId: string, joiningBotId?: string) {
   // Read again under the locks (`lockConversationSet`): a member added meanwhile is locked too.
   await lockConversationSet(tx, async (db) => {
     const members = await db
@@ -63,7 +64,9 @@ async function lockRoom(tx: Transaction, conversationId: string) {
       conversationId,
       ...(await oneToOnesOf(
         db,
-        members.map((member) => member.botId),
+        joiningBotId
+          ? [...members.map(({ botId }) => botId), joiningBotId]
+          : members.map(({ botId }) => botId),
       )),
     ];
   });
@@ -82,6 +85,31 @@ async function ensureLead(tx: Transaction, conversationId: string, members: Memb
     .where(
       and(eq(botRoomMember.conversationId, conversationId), eq(botRoomMember.botId, first.botId)),
     );
+}
+
+/** Detaches a stopped Bot from its locked Rooms, returning the ones to delete with their blobs. */
+export async function removeBotFromRooms(
+  tx: Transaction,
+  botId: string,
+  rooms: string[],
+  now: Date,
+): Promise<{ empty: string[]; surviving: string[] }> {
+  const empty: string[] = [];
+  const surviving: string[] = [];
+  for (const conversationId of rooms) {
+    await tx
+      .delete(botRoomMember)
+      .where(and(eq(botRoomMember.conversationId, conversationId), eq(botRoomMember.botId, botId)));
+    const room = await roomOf(tx, conversationId);
+    if (room) {
+      await ensureLead(tx, conversationId, room.members);
+      await recordBotChange(tx, { conversationId }, "bot", botId, now);
+      surviving.push(conversationId);
+    } else {
+      empty.push(conversationId);
+    }
+  }
+  return { empty, surviving };
 }
 
 /** Stops Bot `owner.botId` in the Room, in `tx`: what waits for it is skipped and its running Turn there is cancelled. */
@@ -121,17 +149,25 @@ export async function addRoomMember(
   userId: string,
   { conversationId, botId }: { conversationId: string; botId: string },
 ): Promise<void> {
-  await inRoom(deps, userId, conversationId, async (tx, members, now) => {
-    const found = await findBot(tx, userId, botId);
-    if (!found) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
-    const name = found.name.toLowerCase();
-    if (members.some((member) => member.botId === found.id || member.name.toLowerCase() === name)) {
-      throw rpcError("BAD_REQUEST", "error.roomNameClash", "Two Bots in a Room share a name");
-    }
-    await tx.insert(botRoomMember).values({ conversationId, botId: found.id, joinedAt: now });
-    await ensureLead(tx, conversationId, members);
-    await recordBotChange(tx, { conversationId }, "bot", found.id, now);
-  });
+  await inRoom(
+    deps,
+    userId,
+    conversationId,
+    async (tx, members, now) => {
+      const found = await findBot(tx, userId, botId);
+      if (!found) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
+      const name = found.name.toLowerCase();
+      if (
+        members.some((member) => member.botId === found.id || member.name.toLowerCase() === name)
+      ) {
+        throw rpcError("BAD_REQUEST", "error.roomNameClash", "Two Bots in a Room share a name");
+      }
+      await tx.insert(botRoomMember).values({ conversationId, botId: found.id, joinedAt: now });
+      await ensureLead(tx, conversationId, members);
+      await recordBotChange(tx, { conversationId }, "bot", found.id, now);
+    },
+    botId,
+  );
 }
 
 /**

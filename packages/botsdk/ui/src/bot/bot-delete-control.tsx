@@ -25,7 +25,7 @@ const countLabels = {
   channelAccounts: "bots.deleteChannelAccounts",
   emailAddresses: "bots.deleteEmailAddresses",
   ruleProposals: "bots.deleteRuleProposals",
-} as const satisfies Record<keyof BotDeletePreview, string>;
+} as const satisfies Record<keyof Omit<BotDeletePreview, "rooms">, string>;
 
 export function BotDeleteControl({
   bot,
@@ -43,6 +43,7 @@ export function BotDeleteControl({
   const preview = useQuery(
     orpc.bots.deletePreview.queryOptions({ input: { botId: bot.id }, enabled: open }),
   );
+  const { rooms = [], ...counts } = preview.data ?? {};
   const deletion = useMutation(
     orpc.bots.delete.mutationOptions({
       onSuccess: async () => {
@@ -86,8 +87,8 @@ export function BotDeleteControl({
         <form onSubmit={submit} className="flex flex-col gap-3 text-sm">
           {preview.data && (
             <ul className="grid grid-cols-2 gap-x-3 gap-y-1 text-muted-foreground">
-              {Object.entries(preview.data).map(([key, count]) => (
-                <li key={key}>{t(countLabels[key as keyof BotDeletePreview], { count })}</li>
+              {Object.entries(counts).map(([key, count]) => (
+                <li key={key}>{t(countLabels[key as keyof typeof countLabels], { count })}</li>
               ))}
             </ul>
           )}
@@ -96,6 +97,16 @@ export function BotDeleteControl({
             <p role="alert" className="text-destructive">
               {serverErrorText(i18n, preview.error)}
             </p>
+          )}
+          {rooms.length > 0 && (
+            <div>
+              <p>{t("bots.deleteRooms")}</p>
+              <ul className="list-disc break-words pl-5">
+                {rooms.map((name, index) => (
+                  <li key={index}>{name}</li>
+                ))}
+              </ul>
+            </div>
           )}
           <p>{t("bots.deleteProfile")}</p>
           <p>{t("bots.deleteFiles")}</p>

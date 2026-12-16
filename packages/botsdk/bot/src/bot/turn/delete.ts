@@ -1,6 +1,6 @@
 import type { BotDeletePreview } from "@botsdk/client/bot/contract";
 import { isLiveDemonstration } from "@botsdk/client/bot/demonstration";
-import { and, count, eq, inArray, or } from "drizzle-orm";
+import { and, asc, count, eq, inArray, ne, notExists } from "drizzle-orm";
 import { z } from "zod";
 
 import { deleteConversations } from "../../chat/delete-conversations";
@@ -9,7 +9,7 @@ import { rpcError } from "../../rpc-error";
 import { defineCoreJob } from "../../runner/internal";
 import {
   bot,
-  botAssignment,
+  botRoomMember,
   botCheckIn,
   botDemonstration,
   botHelper,
@@ -22,12 +22,17 @@ import {
   customRule,
   message,
 } from "../../storage";
-import { botDirectory, findBot, lockBotFiles, roomIdsOf } from "../conversation";
+import {
+  assignmentDeletionRecipients,
+  cancelAssignmentsForDeletedBot,
+} from "../assignments/assignment";
+import { botDirectory, findBot, hintChanged, lockBotFiles, roomIdsOf } from "../conversation";
 import { closeScreenIfUnclaimed, withScreenLease } from "../helpers";
 import { deleteBotCheckIns, deleteBotRoutines } from "../routines";
 import { declineBotApprovals } from "../safety";
-import { awaySummaryKey, lockConversation } from "../triggers";
+import { awaySummaryKey, lockConversationSet } from "../triggers";
 import { haltBot } from "./pause";
+import { removeBotFromRooms } from "./room-members";
 
 const pendingRulesOf = (botId: string) =>
   and(eq(customRule.proposedByBotId, botId), eq(customRule.state, "proposed"));
@@ -49,6 +54,7 @@ export async function previewBotDelete(
     [channelAccounts],
     [emailAddresses],
     [ruleProposals],
+    rooms,
   ] = await Promise.all([
     db.select({ n: count() }).from(message).where(eq(message.conversationId, found.conversationId)),
     db.select({ n: count() }).from(botHelper).where(eq(botHelper.botId, botId)),
@@ -61,6 +67,27 @@ export async function previewBotDelete(
     db.select({ n: count() }).from(channelAccount).where(eq(channelAccount.botId, botId)),
     db.select({ n: count() }).from(channelEmailAddress).where(eq(channelEmailAddress.botId, botId)),
     db.select({ n: count() }).from(customRule).where(pendingRulesOf(botId)),
+    db
+      .select({ name: conversation.title })
+      .from(botRoomMember)
+      .innerJoin(conversation, eq(conversation.id, botRoomMember.conversationId))
+      .where(
+        and(
+          eq(botRoomMember.botId, botId),
+          notExists(
+            db
+              .select({ id: botRoomMember.botId })
+              .from(botRoomMember)
+              .where(
+                and(
+                  eq(botRoomMember.conversationId, conversation.id),
+                  ne(botRoomMember.botId, botId),
+                ),
+              ),
+          ),
+        ),
+      )
+      .orderBy(asc(conversation.title), asc(conversation.id)),
   ]);
   return {
     conversations: 1,
@@ -72,6 +99,7 @@ export async function previewBotDelete(
     channelAccounts: channelAccounts!.n,
     emailAddresses: emailAddresses!.n,
     ruleProposals: ruleProposals!.n,
+    rooms: rooms.map(({ name }) => name ?? ""),
   };
 }
 
@@ -85,8 +113,12 @@ export async function deleteBot(
   if (!found) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
 
   const conversationId = found.conversationId;
-  const { afterCommit } = await deps.db.transaction(async (tx) => {
-    await lockConversation(tx, conversationId);
+  const { afterCommit, changed } = await deps.db.transaction(async (tx) => {
+    await lockConversationSet(tx, async (db) => [
+      conversationId,
+      ...(await roomIdsOf(db, botId)),
+      ...(await assignmentDeletionRecipients(db, botId)),
+    ]);
     const [current] = await tx
       .select({ name: bot.name })
       .from(bot)
@@ -97,38 +129,32 @@ export async function deleteBot(
       throw rpcError("BAD_REQUEST", "error.botDeleteName", "The name doesn't match the Bot's");
     }
 
-    // Room and Assignment deletion require changes to other Bots' data (#1442).
-    const [assignment] = await tx
-      .select({ id: botAssignment.id })
-      .from(botAssignment)
-      .where(or(eq(botAssignment.assignedBotId, botId), eq(botAssignment.assignerBotId, botId)))
-      .limit(1);
-    if (assignment || (await roomIdsOf(tx, botId)).length) {
-      throw rpcError("CONFLICT", "error.botDeleteDependencies", "The Bot has Rooms or Assignments");
-    }
-
     const now = deps.clock();
     const owner = { botId, conversationId };
     const screens = deps.computer ? await screensForDelete(tx, botId) : [];
-    await haltBot(deps, tx, found, [], "reset", now);
+    const rooms = await roomIdsOf(tx, botId);
+    await haltBot(deps, tx, found, rooms, "reset", now);
     await deps.runner.cancelIn(tx, awaySummaryKey(botId));
     await declineBotApprovals(deps, tx, owner, now);
     await deleteBotRoutines(deps, tx, owner, now);
     await deleteBotCheckIns(deps, tx, owner, now);
     await tx.delete(customRule).where(pendingRulesOf(botId));
 
+    const notified = await cancelAssignmentsForDeletedBot(deps, tx, { ...found, userId }, now);
+    const { empty, surviving } = await removeBotFromRooms(tx, botId, rooms, now);
     const deleted = await deleteConversations(deps, tx, {
       userId,
-      where: eq(conversation.id, conversationId),
+      where: inArray(conversation.id, [conversationId, ...empty]),
       announce: true,
     });
     if (deps.computer) {
       await deps.runner.enqueueIn(tx, botDeleteComputerJobName, { botId, userId, screens });
     }
-    return deleted;
+    return { afterCommit: deleted.afterCommit, changed: [...surviving, ...notified] };
   });
   deps.runner.wake();
   await afterCommit();
+  for (const id of new Set(changed)) await hintChanged(deps, id);
 }
 
 /** Capture the slots before their rows disappear, including opens still finishing after Stop. */

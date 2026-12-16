@@ -334,6 +334,32 @@ for (const width of [1440, 390]) {
     await signInAsSeededUserWithModel(page);
     await createBot(page, "Disposable");
     const botUrl = page.url();
+    await createBot(page, "Keeper");
+    for (const roomName of ["Shared Room", "Last Bot Room"]) {
+      await page.goto("/bots");
+      await page.getByRole("button", { name: "New Room" }).click();
+      await page.getByRole("textbox", { name: "Room name" }).fill(roomName);
+      await page.getByRole("button", { name: "Disposable", exact: true }).click();
+      await page.getByRole("button", { name: "Keeper", exact: true }).click();
+      await page.getByRole("button", { name: "Create Room" }).click();
+      await expect(page.getByRole("heading", { name: roomName })).toBeVisible();
+      if (roomName === "Shared Room") {
+        const composer = page.getByRole("textbox", { name: "Message" });
+        await composer.fill(`${sendMarker} Say hello`);
+        await composer.press("Enter");
+        await expect(page.locator("[data-room-message]").last()).toContainText(botReply);
+      }
+    }
+    const connection = createDb({ DATABASE_URL: e2eDatabaseUrl() }).$client;
+    try {
+      await connection.query(
+        "delete from botsdk.bot_room_member where conversation_id = $1 and not lead",
+        [page.url().split("/").at(-1)],
+      );
+    } finally {
+      await connection.end();
+    }
+    await page.goto(botUrl);
     await page.getByRole("button", { name: "Bot settings" }).click();
     const panel = page.getByRole("complementary", { name: "Bot settings" });
     expect((await panel.boundingBox())?.width).toBe(width === 390 ? width : 384);
@@ -341,6 +367,8 @@ for (const width of [1440, 390]) {
 
     const dialog = page.getByRole("dialog", { name: "Delete Disposable?" });
     await expect(dialog.getByText("1 conversation")).toBeVisible();
+    await expect(dialog.getByText("Last Bot Room", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("Shared Room", { exact: true })).toHaveCount(0);
     await expect(dialog.getByText(/other Bots.*facts in its Profile/i)).toBeVisible();
     await expect(dialog.getByText(/files it made/i)).toBeVisible();
     const confirm = dialog.getByRole("button", { name: "Delete Bot", exact: true });
@@ -353,6 +381,13 @@ for (const width of [1440, 390]) {
 
     await expect(page).toHaveURL(/\/bots$/);
     await expect(page.getByRole("link", { name: "Disposable" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /Last Bot Room/ })).toHaveCount(0);
+    await page.getByRole("link", { name: /Shared Room/ }).click();
+    await expect(page.getByText("Deleted Bot", { exact: true })).toBeVisible();
+    await expect(page.locator("[data-room-message]").last()).toContainText(botReply);
+    await page.getByRole("button", { name: "Room settings" }).click();
+    const roomSettings = page.getByRole("dialog", { name: "Room settings" });
+    await expect(roomSettings.getByRole("button", { name: "Delete Room" })).toBeEnabled();
     await page.goto(botUrl);
     // The Bot query retries before showing the error for a stale link.
     await expect(page.getByRole("main").getByText("Bot not found", { exact: true })).toBeVisible({

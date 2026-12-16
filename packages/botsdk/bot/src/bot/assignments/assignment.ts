@@ -35,6 +35,7 @@ import { bot, botAssignment, botAssignmentLog, botTrigger, botTurn, message } fr
 import type { Database } from "../../storage";
 import { uuidv7 } from "../../lib/uuidv7";
 import type { BotSdkContext, Transaction } from "../../plugin";
+import { rpcError } from "../../rpc-error";
 import { hintChanged, noResetAfter, recordBotChange } from "../conversation";
 import { untrustedBlock, webhookBodyLimit } from "../routines";
 import { loadSecretValues, secretMasker } from "../safety";
@@ -112,6 +113,7 @@ export const assignmentOutcomeInput = z
 
 /** How the Trigger that tells a Bot an Assignment was cancelled starts. */
 const assignmentCancelPrefix = "assignment_cancel:";
+const deletedAssigneeSuffix = ":deleted";
 
 /** How the first line of an Assignment's Trigger text ends, naming it. */
 const quotedTitle = (title: string) => JSON.stringify(title);
@@ -280,6 +282,10 @@ export async function openAssignment(
     depth?: number;
   },
 ): Promise<string> {
+  const owner = { botId: target.id, conversationId: target.conversationId };
+  await lockTurnConversations(tx, owner);
+  if (!(await isOneToOne(tx, owner)))
+    throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
   const now = deps.clock();
   const id = uuidv7();
   await tx.insert(botAssignment).values({
@@ -799,6 +805,14 @@ export async function finishAssignment(
     row.assignedConversationId,
     ...(assigner ? [assigner.conversationId] : []),
   ]);
+  const liveAssigner =
+    assigner &&
+    (await isOneToOne(tx, {
+      botId: assigner.id,
+      conversationId: assigner.conversationId,
+    }))
+      ? assigner
+      : undefined;
   const now = deps.clock();
   const updated = await tx
     .update(botAssignment)
@@ -830,10 +844,10 @@ export async function finishAssignment(
     turnId: turn.id,
     now,
   });
-  if (row.parentAssignmentId && assigner) {
+  if (row.parentAssignmentId && liveAssigner) {
     await unblock(
       tx,
-      { id: row.parentAssignmentId, conversationId: assigner.conversationId },
+      { id: row.parentAssignmentId, conversationId: liveAssigner.conversationId },
       turn.id,
       now,
     );
@@ -845,11 +859,11 @@ export async function finishAssignment(
     status,
     result,
   });
-  if (assigner && wakes) {
+  if (liveAssigner && wakes) {
     await receive(deps, tx, {
       id: assignmentResultTriggerId(id),
-      botId: assigner.id,
-      conversationId: assigner.conversationId,
+      botId: liveAssigner.id,
+      conversationId: liveAssigner.conversationId,
       source: "assignment",
       channel: handOverChannel(row),
       text: resultNotice(
@@ -1004,7 +1018,33 @@ async function missedResults(db: Database | Transaction, botId: string): Promise
   const assigners = assignerIds.length
     ? await db.select({ id: bot.id, name: bot.name }).from(bot).where(inArray(bot.id, assignerIds))
     : [];
+  const replay = alias(botTrigger, "assignment_result_replay");
+  const deleted = await db
+    .select({ id: botTrigger.id, channel: botTrigger.channel, text: botTrigger.text })
+    .from(botTrigger)
+    .where(
+      and(
+        eq(botTrigger.botId, botId),
+        eq(botTrigger.source, "assignment"),
+        like(botTrigger.id, `${assignmentResultPrefix}%${deletedAssigneeSuffix}`),
+        isNotNull(botTrigger.skippedAt),
+        notExists(
+          db
+            .select({ id: replay.id })
+            .from(replay)
+            .where(
+              and(
+                eq(replay.botId, botId),
+                isNull(replay.skippedAt),
+                sql`${replay.id} like ${botTrigger.id} || ':%'`,
+              ),
+            ),
+        ),
+      ),
+    )
+    .orderBy(asc(botTrigger.receivedAt), asc(botTrigger.id));
   return [
+    ...deleted.flatMap((row) => (row.text === null ? [] : [{ ...row, text: row.text }])),
     ...ended.map((row) => ({
       id: assignmentResultTriggerId(row.id),
       channel: handOverChannel(row),
@@ -1604,6 +1644,99 @@ async function moveToCancelled(
   return true;
 }
 
+const openAssignmentsTo = (botId: string) =>
+  and(eq(botAssignment.assignedBotId, botId), notInArray(botAssignment.status, endedStatuses));
+
+/** The assigners' 1:1 Conversations to lock alongside the deleted Bot's. */
+export async function assignmentDeletionRecipients(tx: Transaction, botId: string) {
+  const rows = await tx
+    .selectDistinct({ conversationId: bot.conversationId })
+    .from(botAssignment)
+    .innerJoin(bot, eq(bot.id, botAssignment.assignerBotId))
+    .where(openAssignmentsTo(botId));
+  return rows.map(({ conversationId }) => conversationId);
+}
+
+/**
+ * Ends incoming Assignments before they cascade with the Bot. Their result Triggers and feature
+ * jobs survive it. Outgoing Assignments, including children, keep running with no assigner Bot.
+ */
+export async function cancelAssignmentsForDeletedBot(
+  deps: BotSdkContext,
+  tx: Transaction,
+  owner: { id: string; userId: string; conversationId: string },
+  now: Date,
+): Promise<string[]> {
+  const incoming = await tx
+    .select({
+      id: botAssignment.id,
+      title: botAssignment.title,
+      assignerBotId: botAssignment.assignerBotId,
+      assignerConversationId: bot.conversationId,
+      assignerModel: bot.model,
+      assignerFeature: botAssignment.assignerFeature,
+      assignerJob: botAssignment.assignerJob,
+      assignerTrusted: botAssignment.assignerTrusted,
+      parentAssignmentId: botAssignment.parentAssignmentId,
+    })
+    .from(botAssignment)
+    .leftJoin(bot, eq(bot.id, botAssignment.assignerBotId))
+    .where(openAssignmentsTo(owner.id))
+    .orderBy(asc(botAssignment.createdAt), asc(botAssignment.id));
+  const changed: string[] = [];
+  for (const row of incoming) {
+    const moved = await moveToCancelled(
+      deps,
+      tx,
+      {
+        ...row,
+        assignedBotId: owner.id,
+        assignedConversationId: owner.conversationId,
+        assignedUserId: owner.userId,
+      },
+      { actor: "system", note: "The assigned Bot was deleted." },
+      {
+        tell: false,
+        by: "Bot deletion",
+        now,
+      },
+    );
+    const { assignerBotId, assignerConversationId, assignerModel, parentAssignmentId } = row;
+    if (!moved || !assignerBotId || !assignerConversationId || !assignerModel) continue;
+    if (parentAssignmentId)
+      await unblock(
+        tx,
+        { id: parentAssignmentId, conversationId: assignerConversationId },
+        null,
+        now,
+      );
+    const trigger = {
+      id: `${assignmentResultTriggerId(row.id)}${deletedAssigneeSuffix}`,
+      botId: assignerBotId,
+      conversationId: assignerConversationId,
+      source: "assignment" as const,
+      channel: handOverChannel(row),
+      text:
+        `Assignment ${row.id} was cancelled because the assigned Bot was deleted: ${quotedTitle(row.title)}` +
+        (row.assignerTrusted ? "" : ` ${untrustedNote(untrustedFrom(row))}`),
+      receivedAt: now,
+    };
+    if (await canWork(deps, { userId: owner.userId, model: assignerModel })) {
+      await receive(deps, tx, trigger);
+    } else {
+      await tx.insert(botTrigger).values({ ...trigger, skippedAt: now, skipReason: "cancelled" });
+      await recordSkipChange(
+        tx,
+        { botId: assignerBotId, conversationId: assignerConversationId },
+        trigger,
+        now,
+      );
+    }
+    changed.push(assignerConversationId);
+  }
+  return changed;
+}
+
 /**
  * Cancels Assignment `id`'s open descendants, each with a log row, in `tx`, which holds their
  * Conversations (`lockWithDescendants`). Those that ended keep their result. The Bot that split each
@@ -1719,6 +1852,12 @@ export async function cancelAssignment(
     row.assignedConversationId,
     ...(row.assignerConversationId ? [row.assignerConversationId] : []),
   ]);
+  const liveAssigner =
+    row.assignerBotId &&
+    row.assignerConversationId &&
+    (await isOneToOne(tx, { botId: row.assignerBotId, conversationId: row.assignerConversationId }))
+      ? { botId: row.assignerBotId, conversationId: row.assignerConversationId }
+      : undefined;
   const now = deps.clock();
   const turnId = canceller.by === "bot" ? canceller.turn.id : null;
   const moved = await moveToCancelled(
@@ -1740,19 +1879,18 @@ export async function cancelAssignment(
     turnId,
     now,
   });
-  if (row.parentAssignmentId && row.assignerConversationId) {
+  if (row.parentAssignmentId && liveAssigner) {
     await unblock(
       tx,
-      { id: row.parentAssignmentId, conversationId: row.assignerConversationId },
+      { id: row.parentAssignmentId, conversationId: liveAssigner.conversationId },
       turnId,
       now,
     );
   }
-  if (wakesAssigner) {
+  if (wakesAssigner && liveAssigner) {
     await receive(deps, tx, {
       id: cancelTriggerId(id),
-      botId: row.assignerBotId!,
-      conversationId: row.assignerConversationId!,
+      ...liveAssigner,
       source: "assignment",
       channel: assignmentChannel,
       text: cancelNotice({ ...row, id }, by),

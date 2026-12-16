@@ -198,6 +198,7 @@ export const botsMessages = {
   "bots.deleteTitle": ({ name }: { name: string }) => `Delete ${name}?`,
   "bots.deleteIntro": "The Bot and the items listed below will be permanently deleted.",
   "bots.deleteLoading": "Counting items…",
+  "bots.deleteRooms": "These Rooms will be deleted:",
   "bots.deleteConversations": ({ count }: { count: number }) =>
     `${count} ${count === 1 ? "conversation" : "conversations"}`,
   "bots.deleteMessages": ({ count }: { count: number }) =>
@@ -474,7 +475,7 @@ description: Use this when
   "bots.roomBots": ({ count }: { count: number }) => `${count} Bots`,
   "bots.noRooms": "No Rooms yet.",
   "bots.you": "You",
-  "bots.deletedBot": "deleted Bot",
+  "bots.deletedBot": "Deleted Bot",
   "bots.roomMenu": "Room menu",
   "bots.roomSettings": "Room settings",
   "bots.roomMembers": "Members",

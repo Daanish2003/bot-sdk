@@ -168,7 +168,7 @@ export const resetBotInput = z.object({ botId: z.uuid(), name: z.string().max(10
 /** The Bot's exact name must be supplied to delete it permanently. */
 export const deleteBotInput = z.object({ botId: z.uuid(), name: z.string().max(100) });
 
-/** Counts shown before a permanent Bot delete. */
+/** Counts and Rooms shown before a permanent Bot delete. */
 export type BotDeletePreview = {
   conversations: number;
   messages: number;
@@ -179,6 +179,7 @@ export type BotDeletePreview = {
   channelAccounts: number;
   emailAddresses: number;
   ruleProposals: number;
+  rooms: string[];
 };
 
 /** `conversations.changes`' input, besides `userId`. */

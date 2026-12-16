@@ -6,13 +6,16 @@ import { drainJobs } from "@ai-chat/test-support/jobs";
 import { getTestDb } from "@ai-chat/test-support/test-database";
 import { chatRpc } from "@ai-chat/test-support/sdk";
 import { insertUser } from "@ai-chat/test-support/users";
-import { createFakeAdapter } from "@botsdk/testing/fake-adapter";
+import { createFakeAdapter, round, toolCall } from "@botsdk/testing/fake-adapter";
 import { fakeComputerProvider } from "@botsdk/testing/fake-computer-provider";
 import { botHelperJobName, helperJobKey } from "../../src/bot/helpers/helper";
 import { routineFireJobName } from "../../src/bot/routines";
 import { checkInFireJobName, checkInKey } from "../../src/bot/routines/check-in";
 import { fireKey } from "../../src/bot/routines/routine";
 import { approvalExpiryJobName, approvalExpiryKey } from "../../src/bot/safety/approval-expiry";
+import { appendMessage } from "../../src/chat/message-tree";
+import { controlParts } from "../../src/bot/conversation/store";
+import { sentFileBlobKey } from "../../src/bot/conversation/files";
 import { botDirectory, findBot, sharedDirectory } from "../../src/bot/conversation";
 import { uuidv7 } from "../../src/lib/uuidv7";
 import {
@@ -200,6 +203,7 @@ it("removes the Conversation and Bot data, cancels outstanding work and keeps sp
     channelAccounts: 1,
     emailAddresses: 1,
     ruleProposals: 1,
+    rooms: [],
   });
   await expect(client.bots.deletePreview({ botId })).resolves.toEqual(preview);
 
@@ -334,3 +338,147 @@ it("removes the Bot's Profile after a Memory pass that was already writing", asy
   }
   expect(fake.files.has(profile)).toBe(false);
 });
+
+function deferredTool(name: string, args: unknown) {
+  return round(toolCall({ name: "run_tool", input: { name, args } }));
+}
+
+it.each(["SDK", "HTTP"] as const)("deletes a Bot from its Rooms through %s", async (entry) => {
+  const fake = createFakeAdapter({
+    rounds: ["Original reply", "New lead reply"].map((text) =>
+      round(toolCall({ name: "send_to_user", input: { text, endTurn: true } })),
+    ),
+  });
+  const { sdk, userId, botId, client } = await deletableBot({ adapterFor: () => fake.adapter });
+  const writer = await sdk.bots.create({ userId, name: "Writer", model });
+  const scout = await sdk.bots.create({ userId, name: "Scout", model });
+  const extra = await sdk.bots.create({ userId, name: "Extra", model });
+  const room = await sdk.rooms.create({
+    userId,
+    name: "Survives",
+    botIds: [botId, scout.id, extra.id],
+  });
+  const shrinks = await sdk.rooms.create({
+    userId,
+    name: "One remains",
+    botIds: [botId, scout.id],
+  });
+  const solo = await sdk.rooms.create({ userId, name: "Last Bot", botIds: [botId, writer.id] });
+  await sdk.rooms.send({ userId, conversationId: room.conversationId, text: "Hello" });
+  await drainJobs({ deps: sdk });
+  // Store a Room attachment as a Bot's file tool does.
+  const file = { id: uuidv7(), name: "notes.txt", size: 1, mediaType: "text/plain" };
+  await sdk.blobStore.put(sentFileBlobKey(file.id), new Uint8Array([65]), {
+    contentType: file.mediaType,
+  });
+  await getTestDb().transaction((tx) =>
+    appendMessage(tx, solo.conversationId, {
+      authorBotId: botId,
+      role: "assistant",
+      status: "complete",
+      createdAt: sdk.clock(),
+      parts: controlParts("Notes", { kind: "files", files: [file] }),
+    }),
+  );
+  expect(await sdk.blobStore.get(sentFileBlobKey(file.id))).not.toBeNull();
+
+  const remove = (id: string, name: string) =>
+    entry === "SDK"
+      ? sdk.bots.delete({ userId, botId: id, name })
+      : client.bots.delete({ botId: id, name });
+  await remove(writer.id, "Writer");
+  expect(
+    (await client.rooms.get({ conversationId: solo.conversationId })).room.members,
+  ).toMatchObject([{ botId, lead: true }]);
+  expect(await sdk.blobStore.get(sentFileBlobKey(file.id))).not.toBeNull();
+
+  const preview = await sdk.bots.deletePreview({ userId, botId });
+  expect(preview).toMatchObject({ rooms: ["Last Bot"] });
+  await expect(client.bots.deletePreview({ botId })).resolves.toEqual(preview);
+  await remove(botId, "Ada");
+
+  await expect(client.rooms.get({ conversationId: solo.conversationId })).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+  expect(await sdk.blobStore.get(sentFileBlobKey(file.id))).toBeNull();
+  const { conversationId } = room;
+  expect((await client.rooms.get({ conversationId })).room.members).toMatchObject([
+    { botId: scout.id, lead: true },
+    { botId: extra.id, lead: false },
+  ]);
+  expect(
+    (await client.rooms.get({ conversationId: shrinks.conversationId })).room.members,
+  ).toMatchObject([{ botId: scout.id, lead: true }]);
+  await client.rooms.addMember({ conversationId: shrinks.conversationId, botId: extra.id });
+  await client.rooms.delete({ conversationId: shrinks.conversationId });
+  await client.rooms.send({ conversationId, text: "Who leads now?" });
+  await drainJobs({ deps: sdk });
+
+  const { messages } = await sdk.rooms.get({ userId, conversationId });
+  const original = messages.find(({ text }) => text === "Original reply");
+  expect(original).toBeDefined();
+  expect(original?.authorBotId).toBeUndefined();
+  expect(messages.at(-1)).toMatchObject({ authorBotId: scout.id, text: "New lead reply" });
+  await client.rooms.delete({ conversationId });
+});
+
+it.each(["SDK", "HTTP"] as const)(
+  "cancels incoming Assignments and keeps outgoing work through %s",
+  async (entry) => {
+    const assign = (bot: string, title: string) =>
+      deferredTool("assign_work", { bot, title, instructions: "Draft a reply." });
+    const fake = createFakeAdapter({
+      rounds: [
+        assign("Writer", "Keep going"),
+        round(),
+        assign("Ada", "Cancel me"),
+        round(),
+        (call) => {
+          expect(JSON.stringify(call.messages)).toMatch(
+            /Cancel me.{0,200}cancelled|cancelled.{0,200}Cancel me/i,
+          );
+          return round(
+            toolCall({
+              name: "send_to_user",
+              input: { text: "Cancellation received", endTurn: true },
+            }),
+          );
+        },
+        (call) =>
+          deferredTool("finish_assignment", {
+            id: /Assignment ([0-9a-f-]{36})/.exec(JSON.stringify(call.messages.slice(1)))![1],
+            status: "done",
+            outcome: "Drafted.",
+          }),
+        round(),
+      ],
+    });
+    const { sdk, userId, botId, client } = await deletableBot({ adapterFor: () => fake.adapter });
+    const writer = await sdk.bots.create({ userId, name: "Writer", model });
+    const scout = await sdk.bots.create({ userId, name: "Scout", model });
+    await sdk.bots.pause({ userId, botId: writer.id });
+    await sdk.bots.send({ userId, botId, id: uuidv7(), text: "Assign Writer some work." });
+    await drainJobs({ deps: sdk });
+    await sdk.bots.pause({ userId, botId });
+    await client.bots.send({ botId: scout.id, id: uuidv7(), text: "Assign Ada some work." });
+    await drainJobs({ deps: sdk });
+    expect(await sdk.assignments.list({ userId, botId })).toMatchObject([
+      { title: "Cancel me", status: "open" },
+    ]);
+
+    if (entry === "HTTP") await sdk.bots.pause({ userId, botId: scout.id });
+    if (entry === "SDK") await sdk.bots.delete({ userId, botId, name: "Ada" });
+    else await client.bots.delete({ botId, name: "Ada" });
+    if (entry === "HTTP") await client.bots.resume({ botId: scout.id });
+    await drainJobs({ deps: sdk });
+    expect((await client.bots.get({ botId: scout.id })).messages.at(-1)).toMatchObject({
+      text: "Cancellation received",
+    });
+
+    await client.bots.resume({ botId: writer.id });
+    await drainJobs({ deps: sdk });
+    expect(await sdk.assignments.list({ userId, botId: writer.id })).toMatchObject([
+      { title: "Keep going", status: "done" },
+    ]);
+  },
+);
