@@ -217,6 +217,8 @@ export const botsMessages = {
     `${count} email ${count === 1 ? "address" : "addresses"}`,
   "bots.deleteRuleProposals": ({ count }: { count: number }) =>
     `${count} pending Custom Rule ${count === 1 ? "proposal" : "proposals"}`,
+  "bots.deleteAssignments": ({ count }: { count: number }) =>
+    `${count} open ${count === 1 ? "Assignment" : "Assignments"} will be cancelled`,
   "bots.deleteProfile": "Your other Bots will lose access to the facts in its Profile.",
   "bots.deleteFiles":
     "Its Memory, Skills, browser profile and files it made in its own folder will be deleted.",

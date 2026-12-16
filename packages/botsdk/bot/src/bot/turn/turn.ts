@@ -20,6 +20,7 @@ import type { Database } from "../../storage";
 import type { BotSdkContext, Transaction } from "../../plugin";
 import { rpcError } from "../../rpc-error";
 import type { MessageUsage } from "../../models/shared/usage";
+import type { ModelCall } from "../../models/internal";
 import {
   defineCoreJob,
   PermanentJobError,
@@ -146,18 +147,14 @@ export async function sendToBot(
   }
   const found = await findBot(deps.db, userId, botId);
   if (!found) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
-  const preparedCall = await deps.models.resolveModelCall(userId, found.model);
-
-  const sent = await deps.db.transaction(async (tx) => {
+  const { conversationId } = found;
+  const trySend = async (tx: Transaction, model: string, call: ModelCall | null) => {
     // The Conversation's row lock first, as in every transaction that starts or ends a Turn.
-    await lockConversation(tx, found.conversationId);
+    await lockConversation(tx, conversationId);
     const current = await findBot(tx, userId, botId);
     if (!current) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
-    // A settings save may have changed the Model while the send was preparing.
-    const call =
-      current.model === found.model
-        ? preparedCall
-        : await deps.models.resolveModelCall(userId, current.model);
+    // If settings changed the Model, retry outside the lock: the Host may refresh credentials.
+    if (current.model !== model) return { retryModel: current.model } as const;
     if (!call) {
       throw rpcError(
         "BAD_REQUEST",
@@ -168,7 +165,7 @@ export async function sendToBot(
     }
     // A repeat of an earlier send (#498) is checked before the Quota, so a retry is never refused
     // while its own Turn runs or once the Quota is spent. It saves nothing and re-joins its Turn.
-    const earlier = await seenMessage(tx, found.conversationId, id);
+    const earlier = await seenMessage(tx, conversationId, id);
     if (earlier) return { userMessage: earlier, started: false, ended: false };
     // A paused Bot takes no Message (spec #1007), and saves none.
     if (current.pausedAt) {
@@ -184,7 +181,7 @@ export async function sendToBot(
     // The uploads become the Message's `files` part (spec #801), which holds them from then on.
     const files = uploads.length ? await takeUploads(tx, userId, uploads) : [];
     const parts = textParts(text, timeZone);
-    const row = await appendMessage(tx, found.conversationId, {
+    const row = await appendMessage(tx, conversationId, {
       id,
       role: "user",
       // A files-only Message stores no empty text part, as the email path doesn't.
@@ -203,7 +200,7 @@ export async function sendToBot(
     const { waitsFor } = await receive(deps, tx, {
       id: row.id,
       botId,
-      conversationId: found.conversationId,
+      conversationId,
       source: "user",
       channel: "web",
       messageId: row.id,
@@ -213,11 +210,22 @@ export async function sendToBot(
     // and the Turn that follows it takes the Message.
     const ended = waitsFor ? await cancelTurn(deps, tx, waitsFor, "message") : false;
     return { userMessage: toBotMessage(row), started: true, ended };
-  });
-  if (sent.started) deps.runner.wake();
-  // Other tabs fetch the new Message (and the Turn this send interrupted, if any).
-  if (sent.started) await hintChanged(deps, found.conversationId);
-  return sent.userMessage;
+  };
+  let model = found.model;
+  for (;;) {
+    const call = await deps.models.resolveModelCall(userId, model);
+    const sent = await deps.db.transaction((tx) => trySend(tx, model, call));
+    if (sent.retryModel !== undefined) {
+      model = sent.retryModel;
+      continue;
+    }
+    if (sent.started) {
+      deps.runner.wake();
+      // Other tabs fetch the new Message (and the Turn this send interrupted, if any).
+      await hintChanged(deps, conversationId);
+    }
+    return sent.userMessage;
+  }
 }
 
 /**

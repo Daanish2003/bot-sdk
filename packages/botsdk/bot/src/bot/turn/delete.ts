@@ -1,5 +1,4 @@
 import type { BotDeletePreview } from "@botsdk/client/bot/contract";
-import { isLiveDemonstration } from "@botsdk/client/bot/demonstration";
 import { and, asc, count, eq, inArray, ne, notExists } from "drizzle-orm";
 import { z } from "zod";
 
@@ -25,11 +24,12 @@ import {
 import {
   assignmentDeletionRecipients,
   canWork,
+  countOpenAssignmentsTo,
   wakeOnAssignments,
   cancelAssignmentsForDeletedBot,
 } from "../assignments/assignment";
 import { botDirectory, findBot, hintChanged, lockBotFiles, roomIdsOf } from "../conversation";
-import { closeScreenIfUnclaimed, withScreenLease } from "../helpers";
+import { closeScreenIfUnclaimed } from "../helpers";
 import { deleteBotCheckIns, deleteBotRoutines } from "../routines";
 import { declineBotApprovals } from "../safety";
 import { awaySummaryKey, lockConversationSet } from "../triggers";
@@ -73,6 +73,7 @@ export async function previewBotDelete(
 ): Promise<BotDeletePreview> {
   const found = await findBot(db, userId, botId);
   if (!found) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
+  const rooms = await roomsToDelete(db, botId);
   const [
     [messages],
     [helpers],
@@ -82,9 +83,17 @@ export async function previewBotDelete(
     [channelAccounts],
     [emailAddresses],
     [ruleProposals],
-    rooms,
+    assignments,
   ] = await Promise.all([
-    db.select({ n: count() }).from(message).where(eq(message.conversationId, found.conversationId)),
+    db
+      .select({ n: count() })
+      .from(message)
+      .where(
+        inArray(message.conversationId, [
+          found.conversationId,
+          ...rooms.map(({ conversationId }) => conversationId),
+        ]),
+      ),
     db.select({ n: count() }).from(botHelper).where(eq(botHelper.botId, botId)),
     db
       .select({ n: count() })
@@ -95,7 +104,7 @@ export async function previewBotDelete(
     db.select({ n: count() }).from(channelAccount).where(eq(channelAccount.botId, botId)),
     db.select({ n: count() }).from(channelEmailAddress).where(eq(channelEmailAddress.botId, botId)),
     db.select({ n: count() }).from(customRule).where(pendingRulesOf(botId)),
-    roomsToDelete(db, botId),
+    countOpenAssignmentsTo(db, botId),
   ]);
   return {
     conversations: 1,
@@ -107,6 +116,7 @@ export async function previewBotDelete(
     channelAccounts: channelAccounts!.n,
     emailAddresses: emailAddresses!.n,
     ruleProposals: ruleProposals!.n,
+    assignments,
     rooms,
   };
 }
@@ -213,26 +223,16 @@ export async function deleteBot(
 /** Capture the slots before their rows disappear, including opens still finishing after Stop. */
 async function screensForDelete(tx: Transaction, botId: string) {
   const helpers = await tx
-    .select({ id: botHelper.id, screen: botHelper.screen, status: botHelper.status })
+    .select({ id: botHelper.id, screen: botHelper.screen })
     .from(botHelper)
     .where(eq(botHelper.botId, botId));
   const demonstrations = await tx
-    .select({
-      id: botDemonstration.id,
-      screen: botDemonstration.screen,
-      state: botDemonstration.state,
-    })
+    .select({ id: botDemonstration.id, screen: botDemonstration.screen })
     .from(botDemonstration)
     .where(eq(botDemonstration.botId, botId));
-  const screens = new Map<number, string | undefined>();
-  for (const { id, screen, status } of helpers) {
-    if (screen === null) continue;
-    if (status === "running" || status === "waiting") screens.set(screen, id);
-    else if (!screens.has(screen)) screens.set(screen, undefined);
-  }
-  for (const { id, screen, state } of demonstrations) {
-    if (isLiveDemonstration(state)) screens.set(screen, id);
-    else if (!screens.has(screen)) screens.set(screen, undefined);
+  const screens = new Map<number, string>();
+  for (const { id, screen } of [...helpers, ...demonstrations]) {
+    if (screen !== null) screens.set(screen, id);
   }
   return [...screens].map(([screen, holderId]) => ({ screen, holderId }));
 }
@@ -255,8 +255,7 @@ export const botDeleteComputerJob = defineCoreJob({
       .where(eq(computer.userId, userId));
     if (!existing) return;
     for (const { screen, holderId } of screens) {
-      if (holderId) await closeScreenIfUnclaimed(deps, { id: holderId, userId, screen });
-      else await withScreenLease(deps, userId, screen, async () => {});
+      await closeScreenIfUnclaimed(deps, { id: holderId, userId, screen });
     }
     const handle = deps.computer.forUser(userId);
     await deps.db.transaction(async (tx) => {

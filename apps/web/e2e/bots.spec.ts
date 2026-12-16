@@ -335,6 +335,7 @@ for (const width of [1440, 390]) {
     await createBot(page, "Disposable");
     const botUrl = page.url();
     await createBot(page, "Keeper");
+    const keeperId = page.url().split("/").at(-1);
     await createBot(page, "Backup");
     for (const roomName of ["Shared Room", "Last Bot Room"]) {
       await page.goto("/bots");
@@ -344,18 +345,22 @@ for (const width of [1440, 390]) {
       await page.getByRole("button", { name: "Keeper", exact: true }).click();
       await page.getByRole("button", { name: "Create Room" }).click();
       await expect(page.getByRole("heading", { name: roomName })).toBeVisible();
-      if (roomName === "Shared Room") {
-        const composer = page.getByRole("textbox", { name: "Message" });
-        await composer.fill(`${sendMarker} Say hello`);
-        await composer.press("Enter");
-        await expect(page.locator("[data-room-message]").last()).toContainText(botReply);
-      }
+      const composer = page.getByRole("textbox", { name: "Message" });
+      await composer.fill(`${sendMarker} Say hello`);
+      await composer.press("Enter");
+      await expect(page.locator("[data-room-message]").last()).toContainText(botReply);
     }
     const connection = createDb({ DATABASE_URL: e2eDatabaseUrl() }).$client;
     try {
       await connection.query(
         "delete from botsdk.bot_room_member where conversation_id = $1 and not lead",
         [page.url().split("/").at(-1)],
+      );
+      await connection.query(
+        `insert into botsdk.bot_assignment
+          (id, assigned_bot_id, assigner_bot_id, title, instructions, status, created_at, updated_at)
+          values (gen_random_uuid(), $1, $2, 'Open work', 'Draft a reply.', 'open', now(), now())`,
+        [botUrl.split("/").at(-1), keeperId],
       );
     } finally {
       await connection.end();
@@ -368,6 +373,8 @@ for (const width of [1440, 390]) {
 
     const dialog = page.getByRole("dialog", { name: "Delete Disposable?" });
     await expect(dialog.getByText("1 conversation")).toBeVisible();
+    await expect(dialog.getByText("2 messages", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("1 open Assignment will be cancelled")).toBeVisible();
     await expect(dialog.getByText("Last Bot Room", { exact: true })).toBeVisible();
     await expect(dialog.getByText("Shared Room", { exact: true })).toHaveCount(0);
     await expect(dialog.getByText(/other Bots.*facts in its Profile/i)).toBeVisible();

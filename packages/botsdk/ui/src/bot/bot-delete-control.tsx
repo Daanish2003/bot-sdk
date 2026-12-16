@@ -25,6 +25,7 @@ const countLabels = {
   channelAccounts: "bots.deleteChannelAccounts",
   emailAddresses: "bots.deleteEmailAddresses",
   ruleProposals: "bots.deleteRuleProposals",
+  assignments: "bots.deleteAssignments",
 } as const satisfies Record<keyof Omit<BotDeletePreview, "rooms">, string>;
 
 export function BotDeleteControl({
