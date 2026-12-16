@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { bot as botTable, botTurn, conversation } from "../../src/storage";
 import type { BotExport } from "../../src/bot/conversation";
@@ -128,9 +128,11 @@ describe("the bot plugin's user data", () => {
     expect(await conversationOf(kept.id)).toMatchObject({ kind: "bot" });
   });
 
-  it("exports the user's Bots with their Messages", async () => {
+  it("exports the user's Bots with their Instructions and Messages", async () => {
     const { user, client, deps } = await signedIn();
     const created = await client.bots.create({ name: "Ada", model });
+    const instructions = "Keep replies short.";
+    await client.bots.update({ botId: created.id, instructions });
     const botConversation = await conversationOf(created.id);
     const sent = await insertMessage({
       conversationId: botConversation!.id,
@@ -147,6 +149,7 @@ describe("the bot plugin's user data", () => {
         id: created.id,
         name: "Ada",
         model,
+        instructions,
         createdAt: created.createdAt,
         pausedAt: null,
         messages: [
@@ -281,4 +284,57 @@ describe("a Bot Message's stored parts", () => {
       { role: "assistant", text: "An odd card", ...read },
     ]);
   });
+});
+
+it("can pause a Bot during linked credential refresh for a Model changed mid-send", async () => {
+  const preparing = Promise.withResolvers<void>();
+  const prepared = Promise.withResolvers<void>();
+  const refreshing = Promise.withResolvers<void>();
+  const refreshed = Promise.withResolvers<void>();
+  let refreshOnSend = false;
+  const deps = createTestSdk({
+    linkedCredentials: async () => {
+      if (refreshOnSend) {
+        refreshing.resolve();
+        await refreshed.promise;
+      }
+      return { apiKey: "linked-test-token" };
+    },
+  });
+  const user = await insertUser();
+  const client = chatRpc({ user, deps });
+  const { id: botId } = await client.bots.create({ name: "Ada", model });
+  const resolveModelCall = deps.models.resolveModelCall;
+  vi.spyOn(deps.models, "resolveModelCall").mockImplementation(async (userId, id) => {
+    const call = await resolveModelCall(userId, id);
+    if (id === model) {
+      preparing.resolve();
+      await prepared.promise;
+    }
+    return call;
+  });
+
+  const sent = deps.bots
+    .send({ userId: user.id, botId, id: uuidv7(), text: "Do not save while paused" })
+    .catch((error: unknown) => error);
+  let pausing: Promise<void> | undefined;
+  try {
+    await preparing.promise;
+    await client.bots.update({ botId, model: "openai:gpt-6.1-sol" });
+    refreshOnSend = true;
+    prepared.resolve();
+    await refreshing.promise;
+
+    let paused = false;
+    pausing = deps.bots.pause({ userId: user.id, botId }).then(() => {
+      paused = true;
+    });
+    await expect.poll(() => paused).toBe(true);
+  } finally {
+    prepared.resolve();
+    refreshed.resolve();
+    await Promise.all([sent, pausing]);
+  }
+  expect(await sent).toMatchObject({ code: "CONFLICT", data: { code: "error.botPaused" } });
+  expect((await client.bots.get({ botId })).messages).toEqual([]);
 });

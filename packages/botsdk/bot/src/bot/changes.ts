@@ -10,7 +10,7 @@ import { listCheckIns, listRoutines } from "./routines";
 import { listHelpers } from "./helpers";
 import { listRules, reviewFields } from "./safety";
 import { botSummaries } from "./context";
-import { findBot, isRoomOf, toBotMessage } from "./conversation";
+import { botRenameChange, findBot, isRoomOf, toBotMessage } from "./conversation";
 
 /** The ids of `changes` of `kind`, once each. */
 const idsOf = (changes: { kind: string; refId: string }[], kind: BotChangeKind) => [
@@ -61,7 +61,9 @@ async function threadChanges(
 ): Promise<BotChanges> {
   const logged = await changesSince(deps.db, owner.conversationId, since);
   if (logged.reload) return logged;
-  const { changes } = logged;
+  const changes = logged.changes.map((change) =>
+    change.kind === botRenameChange ? { ...change, kind: "bot" } : change,
+  );
   const data = await changeData(deps.db, owner, changes);
   return {
     reload: false,

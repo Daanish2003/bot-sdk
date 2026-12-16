@@ -1,5 +1,6 @@
 import {
   createBotInput,
+  updateBotInput,
   botInput,
   botThreadInput,
   botStopInput,
@@ -8,26 +9,40 @@ import {
   chooseInput,
   reactInput,
   resetBotInput,
+  deleteBotInput,
 } from "@botsdk/client/bot/contract";
 
-import { lastSeqOf } from "../chat/change-log";
+import { lastSeqOf, recordChange } from "../chat/change-log";
 import type { BotSdkContext } from "../plugin";
 import { parseInput, rpcError, type WithUser } from "../rpc-error";
 import {
   botMessages,
   botMessagePage,
+  botRenameChange,
   createBot,
   findBot,
+  hintChanged,
   latestTurnStatus,
   listBots,
+  recordBotChange,
+  roomIdsOf,
+  updateBot,
   uploadBotFile,
   userTurnStatus,
 } from "./conversation";
 import { turnProvenance } from "./safety";
 import { botSummaries, botWarmings, warmBot } from "./context";
 import { botTasks } from "./tasks";
-import { pauseBot, resetBot, resumeBot, sendToBot, stopBot } from "./turn";
-import { answerChoice, reactToMessage } from "./triggers";
+import {
+  deleteBot,
+  pauseBot,
+  previewBotDelete,
+  resetBot,
+  resumeBot,
+  sendToBot,
+  stopBot,
+} from "./turn";
+import { answerChoice, lockConversationSet, reactToMessage } from "./triggers";
 
 /*
  * The `bots` namespace's domain methods (spec #873): what a Host calls in-process, with the user's
@@ -37,6 +52,20 @@ import { answerChoice, reactToMessage } from "./triggers";
 
 /** The `bots` namespace over the core context. */
 export function botsApi(sdk: BotSdkContext) {
+  async function requireAvailableModel(userId: string, model: string) {
+    const { models } = await sdk.models.listAvailableModels(userId);
+    if (!models.some((available) => available.id === model)) {
+      throw rpcError(
+        "BAD_REQUEST",
+        "error.modelNotAvailable",
+        `"${model}" is not an available Model`,
+        {
+          model,
+        },
+      );
+    }
+  }
+
   return {
     /**
      * Creates a Bot on one of the user's Models (`models.list`), with an empty Conversation. A Bot
@@ -44,16 +73,45 @@ export function botsApi(sdk: BotSdkContext) {
      */
     create: async ({ userId, ...rest }: WithUser<typeof createBotInput>) => {
       const input = parseInput(createBotInput, rest);
-      const { models } = await sdk.models.listAvailableModels(userId);
-      if (!models.some((model) => model.id === input.model)) {
-        throw rpcError(
-          "BAD_REQUEST",
-          "error.modelNotAvailable",
-          `"${input.model}" is not an available Model`,
-          { model: input.model },
-        );
-      }
+      await requireAvailableModel(userId, input.model);
       return createBot(sdk.db, userId, input, sdk.clock());
+    },
+
+    /** Updates one of the user's Bots. Model and Instructions changes apply from the next Turn. */
+    update: async ({ userId, ...rest }: WithUser<typeof updateBotInput>) => {
+      const { botId, name, model, instructions } = parseInput(updateBotInput, rest);
+      const found = await findBot(sdk.db, userId, botId);
+      if (!found) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
+      if (model !== undefined) await requireAvailableModel(userId, model);
+      const { conversationId } = found;
+      const { updated, conversations } = await sdk.db.transaction(async (tx) => {
+        // Take Conversation locks before changing the Bot row, as pause and reset do.
+        const conversations = await lockConversationSet(tx, async (db) => [
+          conversationId,
+          ...(name === undefined && instructions === undefined ? [] : await roomIdsOf(db, botId)),
+        ]);
+        const { updated, renamed, changed } = await updateBot(tx, userId, botId, {
+          name,
+          model,
+          instructions: instructions === "" ? null : instructions,
+        });
+        if (!changed) return { updated, conversations: [] };
+
+        const at = sdk.clock();
+        if (!renamed) {
+          await recordBotChange(tx, { conversationId }, "bot", botId, at);
+          return { updated, conversations: [conversationId] };
+        }
+        await recordChange(tx, conversationId, { kind: botRenameChange, refId: botId, at });
+        for (const id of conversations) {
+          if (id !== conversationId) {
+            await recordBotChange(tx, { conversationId: id }, "bot", botId, at);
+          }
+        }
+        return { updated, conversations };
+      });
+      await Promise.all(conversations.map((id) => hintChanged(sdk, id)));
+      return updated;
     },
 
     /** The user's Bots, the newest activity first, with their last sent Message and Turn status. */
@@ -156,6 +214,14 @@ export function botsApi(sdk: BotSdkContext) {
      */
     reset: async ({ userId, ...rest }: WithUser<typeof resetBotInput>) =>
       resetBot(sdk, userId, parseInput(resetBotInput, rest)),
+
+    /** Counts the records this Bot's deletion will remove. */
+    deletePreview: async ({ userId, ...rest }: WithUser<typeof botInput>) =>
+      previewBotDelete(sdk, userId, parseInput(botInput, rest).botId),
+
+    /** Permanently deletes the user's Bot after checking its exact name. */
+    delete: async ({ userId, ...rest }: WithUser<typeof deleteBotInput>) =>
+      deleteBot(sdk, userId, parseInput(deleteBotInput, rest)),
 
     /**
      * One of the user's Bots' Tasks view (spec #1007): what it is doing (In progress), what is

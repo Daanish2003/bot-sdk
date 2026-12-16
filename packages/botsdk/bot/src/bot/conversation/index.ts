@@ -1,5 +1,5 @@
 // The conversation module's entry point (#889): other modules import it only through this file.
-export { botDirectory, resolvePath, sharedDirectory } from "./bot-folder";
+export { botDirectory, lockBotFiles, resolvePath, sharedDirectory } from "./bot-folder";
 export {
   activeChannelAccountIds,
   channelAccountIdsOf,
@@ -83,6 +83,7 @@ export {
   controlOf,
   controlParts,
   createBot,
+  updateBot,
   exportBots,
   findBot,
   hasTurnUsingComputer,
@@ -108,3 +109,4 @@ export {
   knownZone,
   timeNotice,
 } from "@botsdk/client/bot/time-zone";
+export { botRenameChange } from "../../chat/change-log";

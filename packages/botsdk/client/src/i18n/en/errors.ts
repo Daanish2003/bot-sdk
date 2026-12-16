@@ -7,6 +7,7 @@ export const errorMessages = {
   "error.unauthorized": "Sign in to continue.",
   "error.conversationNotFound": "Conversation not found",
   "error.messageNotFound": "Message not found",
+  "error.botNameTaken": "You already have a Bot with that name",
   "error.botNotFound": "Bot not found",
   "error.botPaused": "Bot is paused. Resume to send.",
   "error.botPausedApproval": "Bot is paused. Resume to approve.",
@@ -16,6 +17,9 @@ export const errorMessages = {
     "The Room’s recipients changed. Check who will receive your message and try again.",
   "error.roomOneBot": "This Room has one Bot left. Add a Bot or delete the Room.",
   "error.roomNameClash": "Two Bots in a Room can't share a name.",
+  "error.botDeleteRoomsChanged":
+    "The Rooms to delete have changed. Review the list and confirm again.",
+  "error.botDeleteName": "Type the Bot's name to delete it.",
   "error.botResetName": "Type the Bot's name to reset it.",
   "error.secretTooShort": ({ min }: { min: number }) =>
     `That value is too short to keep out of output: use at least ${min} characters.`,

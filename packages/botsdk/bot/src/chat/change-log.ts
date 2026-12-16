@@ -1,11 +1,14 @@
-import { and, asc, eq, gt, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lte, sql } from "drizzle-orm";
 
 import type { Database } from "../storage";
 import { conversation, conversationChange } from "../storage";
 import type { Transaction } from "../plugin";
 
-/** How many of a Conversation's newest changes its change log keeps (ADR 0026). */
+/** How many of a Conversation's newest changes its stream can replay (ADR 0026). */
 export const retainedChanges = 500;
+
+/** The 1:1 change log distinguishes a rename from other Bot changes. */
+export const botRenameChange = "bot_rename";
 
 /** One change as the log holds it. */
 export type LoggedChange = { seq: number; kind: string; refId: string; at: Date };
@@ -13,8 +16,8 @@ export type LoggedChange = { seq: number; kind: string; refId: string; at: Date 
 /**
  * Records one change to what Conversation `conversationId`'s thread shows (ADR 0026), in `tx`: bumps
  * its `last_seq` under its row lock, writes the change with that seq, and drops the changes older
- * than the newest `retainedChanges`. The lock holds until `tx` commits, so the Conversation's
- * changes commit in seq order, and a rolled-back change gives its seq back. Every write that
+ * than the newest `retainedChanges` except the latest Bot rename. The lock holds until `tx` commits,
+ * so changes commit in seq order, and a rolled-back change gives its seq back. Every write that
  * changes the thread calls it in its own transaction. Returns the change's seq.
  */
 export async function recordChange(
@@ -30,12 +33,25 @@ export async function recordChange(
     .returning({ seq: conversation.lastSeq });
   if (!bumped) throw new Error(`Conversation ${conversationId} not found`);
   await tx.insert(conversationChange).values({ conversationId, seq: bumped.seq, ...change });
+  // A fresh Prompt start needs this rename even after it ages out of the stream.
+  const latestRename = tx
+    .select({ seq: conversationChange.seq })
+    .from(conversationChange)
+    .where(
+      and(
+        eq(conversationChange.conversationId, conversationId),
+        eq(conversationChange.kind, botRenameChange),
+      ),
+    )
+    .orderBy(desc(conversationChange.seq))
+    .limit(1);
   await tx
     .delete(conversationChange)
     .where(
       and(
         eq(conversationChange.conversationId, conversationId),
         lte(conversationChange.seq, bumped.seq - retainedChanges),
+        sql`${conversationChange.seq} is distinct from (${latestRename})`,
       ),
     );
   return bumped.seq;
@@ -58,8 +74,14 @@ export async function changesSince(
       at: conversationChange.at,
     })
     .from(conversationChange)
+    .innerJoin(conversation, eq(conversation.id, conversationChange.conversationId))
     .where(
-      and(eq(conversationChange.conversationId, conversationId), gt(conversationChange.seq, since)),
+      and(
+        eq(conversationChange.conversationId, conversationId),
+        gt(conversationChange.seq, since),
+        // The rename kept for Prompt start can be older than the replay window.
+        gt(conversationChange.seq, sql`${conversation.lastSeq} - ${retainedChanges}`),
+      ),
     )
     .orderBy(asc(conversationChange.seq));
   const first = changes[0];

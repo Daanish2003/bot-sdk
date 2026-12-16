@@ -3,15 +3,24 @@ import { maxFilesPerMessage, type SentFile } from "@botsdk/client/bot/files";
 import { mentionedInMessage } from "@botsdk/client/message-format";
 import type { BotMessage, TurnStatus } from "@botsdk/client/bot/turn";
 import type { ModelMessage } from "@tanstack/ai";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { botRenameChange } from "../../chat/change-log";
 import { appendMessage } from "../../chat/message-tree";
-import { bot, botRoomMember, botTrigger, botTurn, message } from "../../storage";
+import {
+  bot,
+  botRoomMember,
+  botTrigger,
+  botTurn,
+  conversationChange,
+  message,
+} from "../../storage";
 import type { Database } from "../../storage";
 import type { BotSdkContext, Transaction } from "../../plugin";
 import { rpcError } from "../../rpc-error";
 import type { MessageUsage } from "../../models/shared/usage";
+import type { ModelCall } from "../../models/internal";
 import {
   defineCoreJob,
   PermanentJobError,
@@ -24,7 +33,6 @@ import {
   botTurnJobName,
   handToStoppedTurn,
   hintBotThread,
-  isPaused,
   lockConversation,
   lockConversationsInOrder,
   lockTurnConversations,
@@ -139,25 +147,28 @@ export async function sendToBot(
   }
   const found = await findBot(deps.db, userId, botId);
   if (!found) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
-  const call = await deps.models.resolveModelCall(userId, found.model);
-  if (!call) {
-    throw rpcError(
-      "BAD_REQUEST",
-      "error.modelNotAvailable",
-      `"${found.model}" is not an available Model`,
-      { model: found.model },
-    );
-  }
-
-  const sent = await deps.db.transaction(async (tx) => {
+  const { conversationId } = found;
+  const trySend = async (tx: Transaction, model: string, call: ModelCall | null) => {
     // The Conversation's row lock first, as in every transaction that starts or ends a Turn.
-    await lockConversation(tx, found.conversationId);
+    await lockConversation(tx, conversationId);
+    const current = await findBot(tx, userId, botId);
+    if (!current) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
+    // If settings changed the Model, retry outside the lock: the Host may refresh credentials.
+    if (current.model !== model) return { retryModel: current.model } as const;
+    if (!call) {
+      throw rpcError(
+        "BAD_REQUEST",
+        "error.modelNotAvailable",
+        `"${current.model}" is not an available Model`,
+        { model: current.model },
+      );
+    }
     // A repeat of an earlier send (#498) is checked before the Quota, so a retry is never refused
     // while its own Turn runs or once the Quota is spent. It saves nothing and re-joins its Turn.
-    const earlier = await seenMessage(tx, found.conversationId, id);
+    const earlier = await seenMessage(tx, conversationId, id);
     if (earlier) return { userMessage: earlier, started: false, ended: false };
     // A paused Bot takes no Message (spec #1007), and saves none.
-    if (await isPaused(tx, botId)) {
+    if (current.pausedAt) {
       throw rpcError("CONFLICT", "error.botPaused", "Bot is paused. Resume to send.");
     }
     // A Turn on Host credentials is refused once its Quota's window has spent the budget (ADR 0007),
@@ -170,7 +181,7 @@ export async function sendToBot(
     // The uploads become the Message's `files` part (spec #801), which holds them from then on.
     const files = uploads.length ? await takeUploads(tx, userId, uploads) : [];
     const parts = textParts(text, timeZone);
-    const row = await appendMessage(tx, found.conversationId, {
+    const row = await appendMessage(tx, conversationId, {
       id,
       role: "user",
       // A files-only Message stores no empty text part, as the email path doesn't.
@@ -189,7 +200,7 @@ export async function sendToBot(
     const { waitsFor } = await receive(deps, tx, {
       id: row.id,
       botId,
-      conversationId: found.conversationId,
+      conversationId,
       source: "user",
       channel: "web",
       messageId: row.id,
@@ -199,11 +210,22 @@ export async function sendToBot(
     // and the Turn that follows it takes the Message.
     const ended = waitsFor ? await cancelTurn(deps, tx, waitsFor, "message") : false;
     return { userMessage: toBotMessage(row), started: true, ended };
-  });
-  if (sent.started) deps.runner.wake();
-  // Other tabs fetch the new Message (and the Turn this send interrupted, if any).
-  if (sent.started) await hintChanged(deps, found.conversationId);
-  return sent.userMessage;
+  };
+  let model = found.model;
+  for (;;) {
+    const call = await deps.models.resolveModelCall(userId, model);
+    const sent = await deps.db.transaction((tx) => trySend(tx, model, call));
+    if (sent.retryModel !== undefined) {
+      model = sent.retryModel;
+      continue;
+    }
+    if (sent.started) {
+      deps.runner.wake();
+      // Other tabs fetch the new Message (and the Turn this send interrupted, if any).
+      await hintChanged(deps, conversationId);
+    }
+    return sent.userMessage;
+  }
 }
 
 /**
@@ -562,12 +584,28 @@ async function turnFacts(
   db: Database | Transaction,
   turnId: string,
 ): Promise<(TurnFacts & { status: string }) | undefined> {
+  // Read the rename with the name so a later rename can't prune it while this Turn builds its prompt.
+  const latestRename = db
+    .select({ at: conversationChange.at })
+    .from(conversationChange)
+    .where(
+      and(
+        eq(conversationChange.conversationId, bot.conversationId),
+        eq(conversationChange.kind, botRenameChange),
+        lte(conversationChange.at, botTurn.startedAt),
+      ),
+    )
+    .orderBy(desc(conversationChange.seq))
+    .limit(1);
   const [row] = await db
     .select({
       status: botTurn.status,
       id: botTurn.id,
       botId: botTurn.botId,
       startedAt: botTurn.startedAt,
+      botName: bot.name,
+      instructions: botTurn.instructions,
+      renamedAt: sql`(${latestRename})`.mapWith(conversationChange.at),
       jobId: botTurn.jobId,
       userId: bot.userId,
       conversationId: botTurn.conversationId,

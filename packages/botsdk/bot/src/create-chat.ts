@@ -699,6 +699,7 @@ function botsStub<Api extends object>(keys: Record<keyof Api, true>): Api {
 
 /** Every name of the Bots' API, so the stand-in throws on those alone. */
 const botApiKeys: Record<keyof BotApi, true> = {
+  update: true,
   create: true,
   list: true,
   get: true,
@@ -708,6 +709,8 @@ const botApiKeys: Record<keyof BotApi, true> = {
   pause: true,
   resume: true,
   reset: true,
+  delete: true,
+  deletePreview: true,
   tasks: true,
   warm: true,
   choose: true,

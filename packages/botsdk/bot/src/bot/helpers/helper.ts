@@ -486,6 +486,18 @@ export async function closeScreen(
   deps: BotSdkContext,
   helper: Pick<HelperFacts, "id" | "userId" | "screen">,
 ) {
+  await closeScreenIfUnclaimed(deps, helper).catch((caught) =>
+    deps.logger.error(`Closing the Screen of ${helper.id} failed`, caught),
+  );
+}
+
+/** Closes under the lease if no other holder is live. With no id, every live holder is protected.
+ * Propagates errors so Bot deletion can retry before removing its profile.
+ */
+export async function closeScreenIfUnclaimed(
+  deps: BotSdkContext,
+  helper: Pick<HelperFacts, "userId" | "screen"> & { id?: string },
+) {
   const slot = helper.screen;
   if (slot === null) return;
   await withScreenLease(deps, helper.userId, slot, async () => {
@@ -498,7 +510,7 @@ export async function closeScreen(
           eq(bot.userId, helper.userId),
           eq(botHelper.screen, slot),
           inArray(botHelper.status, ["running", "waiting"]),
-          ne(botHelper.id, helper.id),
+          helper.id ? ne(botHelper.id, helper.id) : undefined,
         ),
       )
       .limit(1);
@@ -511,13 +523,13 @@ export async function closeScreen(
           eq(botDemonstration.userId, helper.userId),
           eq(botDemonstration.screen, slot),
           inArray(botDemonstration.state, [...liveDemonstrationStates]),
-          ne(botDemonstration.id, helper.id),
+          helper.id ? ne(botDemonstration.id, helper.id) : undefined,
         ),
       )
       .limit(1);
     if (demonstration) return;
     await computerOf(deps, helper.userId).closeScreen(slot);
-  }).catch((caught) => deps.logger.error(`Closing the Screen of ${helper.id} failed`, caught));
+  });
 }
 
 /** The Helper's model input: its task, as the only user turn. */

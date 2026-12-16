@@ -1,3 +1,4 @@
+import { createDb } from "@ai-chat/db";
 import { expect, test } from "@playwright/test";
 
 import {
@@ -6,12 +7,14 @@ import {
   assignmentTitle,
   assignMarker,
   botReply,
+  fakeModel,
   fileReply,
   markdownMarker,
   sendMarker,
 } from "./support/fake-ollama";
+import { e2eDatabaseUrl } from "./database";
 import { appWebHost } from "./host";
-import { signInAsSeededUserWithModel } from "./helpers";
+import { createBot, signInAsSeededUserWithModel } from "./helpers";
 
 test("a Bot replies in a bubble, then stays quiet and shows Seen ✓", async ({ page }) => {
   await signInAsSeededUserWithModel(page);
@@ -226,3 +229,178 @@ test("/ lands on /bots", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/bots$/);
 });
+
+for (const width of [1440, 390]) {
+  test(`a Bot's name and Model can be saved in General settings at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signInAsSeededUserWithModel(page);
+    await createBot(page, "Scout");
+    const connection = createDb({ DATABASE_URL: e2eDatabaseUrl() }).$client;
+    const retired = "ollama:retired-model";
+    try {
+      await connection.query("update botsdk.bot set model = $1 where id = $2", [
+        retired,
+        page.url().split("/").at(-1),
+      ]);
+    } finally {
+      await connection.end();
+    }
+    await page.reload();
+    const settings = page.getByRole("button", { name: "Bot settings" });
+    await settings.click();
+
+    const panel = page.getByRole("complementary", { name: "Bot settings" });
+    const general = panel.getByRole("button", { name: "General" });
+    const name = panel.getByRole("textbox", { name: "Name" });
+    const model = panel.getByRole("button", { name: "Model", exact: true });
+    const save = panel.getByRole("button", { name: "Save" });
+    await expect(name).toHaveValue("Scout");
+    await expect(model).toHaveText(retired);
+    await expect(model).toHaveAttribute("aria-invalid", "true");
+    await expect(save).toBeDisabled();
+    await expect(
+      panel.getByText(/email address and Telegram bot name.*stay the same/i),
+    ).toBeVisible();
+    const bounds = await panel.boundingBox();
+    expect(bounds?.width).toBe(width === 390 ? width : 384);
+    if (width === 1440) await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
+
+    await general.click();
+    await expect(name).toBeHidden();
+    await general.click();
+    await name.fill("Pathfinder");
+    await save.click();
+    await expect(panel.getByText("Pathfinder", { exact: true })).toBeVisible();
+    await expect(model).toHaveText(retired);
+
+    await name.fill("Guide");
+    await model.click();
+    const options = page.getByRole("group", { name: "Ollama" }).getByRole("button");
+    await expect(options.filter({ hasText: retired })).toHaveCount(0);
+    await options.filter({ hasText: fakeModel }).click();
+    await expect(panel.getByText("Pathfinder", { exact: true })).toBeVisible();
+    await expect(model).not.toHaveAttribute("aria-invalid", "true");
+    await save.click();
+    await expect(panel.getByText("Guide", { exact: true })).toBeVisible();
+    await panel.getByRole("button", { name: "Close settings" }).click();
+    await expect(panel).toBeHidden();
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Guide", exact: true })).toBeVisible();
+    await settings.click();
+    await expect(model).toContainText(fakeModel);
+  });
+}
+
+for (const width of [1440, 390]) {
+  test(`Instructions are saved as a draft at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signInAsSeededUserWithModel(page);
+    await createBot(page, "Scout");
+    const settings = page.getByRole("button", { name: "Bot settings" });
+    const panel = page.getByRole("complementary", { name: "Bot settings" });
+    const section = panel.getByRole("button", { name: "Instructions", exact: true });
+    const field = panel.getByRole("textbox", { name: "Instructions", exact: true });
+    const save = panel.getByRole("button", { name: "Save Instructions" });
+
+    await settings.click();
+    await expect(panel).toBeVisible();
+    expect((await panel.boundingBox())?.width).toBe(width === 390 ? width : 384);
+    await section.click();
+    await expect(
+      panel.getByText(/rules that must be enforced belong in Custom Rules/i),
+    ).toBeVisible();
+    await field.fill("Keep replies short.");
+    await page.reload();
+    await settings.click();
+    await section.click();
+    await expect(field).toHaveValue("");
+
+    await field.fill("Use short paragraphs.");
+    await save.click();
+    await expect(field).toBeEditable();
+    await expect(save).toBeDisabled();
+    await page.reload();
+    await settings.click();
+    await section.click();
+    await expect(field).toHaveValue("Use short paragraphs.");
+  });
+}
+
+for (const width of [1440, 390]) {
+  test(`a Bot can be deleted from settings at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signInAsSeededUserWithModel(page);
+    await createBot(page, "Disposable");
+    const botUrl = page.url();
+    await createBot(page, "Keeper");
+    const keeperId = page.url().split("/").at(-1);
+    await createBot(page, "Backup");
+    for (const roomName of ["Shared Room", "Last Bot Room"]) {
+      await page.goto("/bots");
+      await page.getByRole("button", { name: "New Room" }).click();
+      await page.getByRole("textbox", { name: "Room name" }).fill(roomName);
+      await page.getByRole("button", { name: "Disposable", exact: true }).click();
+      await page.getByRole("button", { name: "Keeper", exact: true }).click();
+      await page.getByRole("button", { name: "Create Room" }).click();
+      await expect(page.getByRole("heading", { name: roomName })).toBeVisible();
+      const composer = page.getByRole("textbox", { name: "Message" });
+      await composer.fill(`${sendMarker} Say hello`);
+      await composer.press("Enter");
+      await expect(page.locator("[data-room-message]").last()).toContainText(botReply);
+    }
+    const connection = createDb({ DATABASE_URL: e2eDatabaseUrl() }).$client;
+    try {
+      await connection.query(
+        "delete from botsdk.bot_room_member where conversation_id = $1 and not lead",
+        [page.url().split("/").at(-1)],
+      );
+      await connection.query(
+        `insert into botsdk.bot_assignment
+          (id, assigned_bot_id, assigner_bot_id, title, instructions, status, created_at, updated_at)
+          values (gen_random_uuid(), $1, $2, 'Open work', 'Draft a reply.', 'open', now(), now())`,
+        [botUrl.split("/").at(-1), keeperId],
+      );
+    } finally {
+      await connection.end();
+    }
+    await page.goto(botUrl);
+    await page.getByRole("button", { name: "Bot settings" }).click();
+    const panel = page.getByRole("complementary", { name: "Bot settings" });
+    expect((await panel.boundingBox())?.width).toBe(width === 390 ? width : 384);
+    await panel.getByRole("button", { name: "Delete Bot…" }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Delete Disposable?" });
+    await expect(dialog.getByText("1 conversation")).toBeVisible();
+    await expect(dialog.getByText("2 messages", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("1 open Assignment will be cancelled")).toBeVisible();
+    await expect(dialog.getByText("Last Bot Room", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("Shared Room", { exact: true })).toHaveCount(0);
+    await expect(dialog.getByText(/other Bots.*facts in its Profile/i)).toBeVisible();
+    await expect(dialog.getByText(/files it made/i)).toBeVisible();
+    const confirm = dialog.getByRole("button", { name: "Delete Bot", exact: true });
+    const name = dialog.getByRole("textbox", { name: "Type Disposable to confirm" });
+    await expect(confirm).toBeDisabled();
+    await name.fill("disposable");
+    await expect(confirm).toBeDisabled();
+    await name.fill("Disposable");
+    await confirm.click();
+
+    await expect(page).toHaveURL(/\/bots$/);
+    await expect(page.getByRole("link", { name: "Disposable" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /Last Bot Room/ })).toHaveCount(0);
+    await page.getByRole("link", { name: /Shared Room/ }).click();
+    await expect(page.getByText("Deleted Bot", { exact: true })).toBeVisible();
+    await expect(page.locator("[data-room-message]").last()).toContainText(botReply);
+    await page.getByRole("button", { name: "Room menu" }).click();
+    const roomSettings = page.getByRole("dialog", { name: "Room settings" });
+    await expect(roomSettings.getByRole("button", { name: "Delete Room" })).toBeEnabled();
+    await expect(roomSettings.getByRole("button", { name: "Add Backup" })).toBeEnabled();
+    await page.goto(botUrl);
+    // The Bot query retries before showing the error for a stale link.
+    await expect(page.getByRole("main").getByText("Bot not found", { exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+  });
+}

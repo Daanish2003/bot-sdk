@@ -3,6 +3,13 @@ export const botsMessages = {
   "bots.app": "Bots",
   "bots.newBot": "New Bot",
   "bots.name": "Name",
+  "bots.settings": "Bot settings",
+  "bots.closeSettings": "Close settings",
+  "bots.settingsGeneral": "General",
+  "bots.settingsInstructions": "Instructions",
+  "bots.instructionsHint": "Rules that must be enforced belong in Custom Rules.",
+  "bots.saveInstructions": "Save Instructions",
+  "bots.renameHint": "Its email address and Telegram bot name stay the same.",
   "bots.namePlaceholder": "Name, e.g. Inbox Manager",
   "bots.create": "Create",
   "bots.noBots": "No Bots yet. Create one to start talking.",
@@ -187,6 +194,36 @@ export const botsMessages = {
   "bots.resumeBot": "Resume Bot",
   "bots.botPaused": "Paused",
   "bots.botPausedBanner": "Bot is paused. Resume to send.",
+  "bots.deleteBot": "Delete Bot…",
+  "bots.deleteTitle": ({ name }: { name: string }) => `Delete ${name}?`,
+  "bots.deleteIntro": "The Bot and the items listed below will be permanently deleted.",
+  "bots.deleteLoading": "Counting items…",
+  "bots.deleteRooms": "These Rooms will be deleted:",
+  "bots.deleteConversations": ({ count }: { count: number }) =>
+    `${count} ${count === 1 ? "conversation" : "conversations"}`,
+  "bots.deleteMessages": ({ count }: { count: number }) =>
+    `${count} ${count === 1 ? "message" : "messages"}`,
+  "bots.deleteHelpers": ({ count }: { count: number }) =>
+    `${count} ${count === 1 ? "Helper" : "Helpers"}`,
+  "bots.deleteApprovals": ({ count }: { count: number }) =>
+    `${count} pending ${count === 1 ? "Approval" : "Approvals"}`,
+  "bots.deleteRoutines": ({ count }: { count: number }) =>
+    `${count} ${count === 1 ? "Routine" : "Routines"}`,
+  "bots.deleteCheckIns": ({ count }: { count: number }) =>
+    `${count} ${count === 1 ? "Check-in" : "Check-ins"}`,
+  "bots.deleteChannelAccounts": ({ count }: { count: number }) =>
+    `${count} Channel ${count === 1 ? "account" : "accounts"}`,
+  "bots.deleteEmailAddresses": ({ count }: { count: number }) =>
+    `${count} email ${count === 1 ? "address" : "addresses"}`,
+  "bots.deleteRuleProposals": ({ count }: { count: number }) =>
+    `${count} pending Custom Rule ${count === 1 ? "proposal" : "proposals"}`,
+  "bots.deleteAssignments": ({ count }: { count: number }) =>
+    `${count} open ${count === 1 ? "Assignment" : "Assignments"} will be cancelled`,
+  "bots.deleteProfile": "Your other Bots will lose access to the facts in its Profile.",
+  "bots.deleteFiles":
+    "Its Memory, Skills, browser profile and files it made in its own folder will be deleted.",
+  "bots.deleteNameLabel": ({ name }: { name: string }) => `Type ${name} to confirm`,
+  "bots.deleteConfirm": "Delete Bot",
   "bots.resetBot": "Reset Bot…",
   "bots.resetTitle": ({ name }: { name: string }) => `Reset ${name}?`,
   "bots.resetIntro": "The Bot starts fresh. This can't be undone.",
@@ -440,7 +477,7 @@ description: Use this when
   "bots.roomBots": ({ count }: { count: number }) => `${count} Bots`,
   "bots.noRooms": "No Rooms yet.",
   "bots.you": "You",
-  "bots.deletedBot": "deleted Bot",
+  "bots.deletedBot": "Deleted Bot",
   "bots.roomMenu": "Room menu",
   "bots.roomSettings": "Room settings",
   "bots.roomMembers": "Members",

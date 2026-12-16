@@ -29,6 +29,7 @@ const bot = (id: string, name: string) => ({
   id,
   name,
   model: "openai:gpt-6-luna",
+  instructions: null,
   createdAt,
   pausedAt: null,
   turnStatus: null,
@@ -244,7 +245,7 @@ describe("a Room", () => {
     const authors = [...document.querySelectorAll("[data-room-message]")].map(
       (node) => node.querySelector("[data-author]")?.textContent ?? null,
     );
-    expect(authors).toEqual([null, "Scout", "deleted Bot"]);
+    expect(authors).toEqual([null, "Scout", "Deleted Bot"]);
     const [own, scoutsMessage] = document.querySelectorAll("[data-room-message]");
     expect(own?.querySelector("[data-bot-message]")?.getAttribute("data-role")).toBe("user");
     expect(own?.querySelector("[data-bot-message]")?.className).toContain("rounded-2xl");

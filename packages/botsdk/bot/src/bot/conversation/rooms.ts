@@ -294,18 +294,25 @@ export async function createRoom(
   if (ids.length < 2) {
     throw rpcError("BAD_REQUEST", "error.roomTooFewBots", "A Room needs at least two Bots");
   }
-  const owned = await db
-    .select({ id: bot.id, name: bot.name })
-    .from(bot)
-    .where(and(eq(bot.userId, userId), inArray(bot.id, ids)));
-  if (owned.length !== ids.length)
-    throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
-  const names = new Set(owned.map((row) => row.name.toLowerCase()));
-  if (names.size !== owned.length) {
-    throw rpcError("BAD_REQUEST", "error.roomNameClash", "Two Bots in a Room share a name");
-  }
   const conversationId = uuidv7();
+  const ownedBots = and(eq(bot.userId, userId), inArray(bot.id, ids));
   await db.transaction(async (tx) => {
+    // Serialize a new membership with Bot deletion under the same 1:1 locks.
+    await tx
+      .select({ id: conversation.id })
+      .from(conversation)
+      .where(
+        inArray(conversation.id, tx.select({ id: bot.conversationId }).from(bot).where(ownedBots)),
+      )
+      .orderBy(asc(conversation.id))
+      .for("update");
+    const owned = await tx.select({ id: bot.id, name: bot.name }).from(bot).where(ownedBots);
+    if (owned.length !== ids.length)
+      throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
+    const names = new Set(owned.map((row) => row.name.toLowerCase()));
+    if (names.size !== owned.length) {
+      throw rpcError("BAD_REQUEST", "error.roomNameClash", "Two Bots in a Room share a name");
+    }
     await tx.insert(conversation).values({
       id: conversationId,
       userId,

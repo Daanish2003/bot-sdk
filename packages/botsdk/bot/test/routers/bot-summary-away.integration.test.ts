@@ -195,6 +195,34 @@ const messagesOf = (call: TextOptions | undefined) => (call?.messages ?? []) as 
 const asJson = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
 describe("a Summary while the user is away", () => {
+  it.each([["Use numbered lists."], [null]])(
+    "announces Instructions changed to %s even if an away Summary ran first",
+    async (instructions) => {
+      const { fake, client, botId, send, runDue, advance } = await botWith({
+        rounds: [
+          reporting(120_000, say("Here's your week.", true)),
+          round(text(prose)),
+          say("I'm here.", true),
+        ],
+      });
+      await client.bots.update({ botId, instructions: "Use bullet points." });
+      await send("plan my week");
+      advance(minute);
+      await client.bots.update({ botId, instructions });
+      advance(10 * minute);
+      await runDue();
+      expect(await summariesOf(botId)).toHaveLength(1);
+
+      await send("hello again");
+
+      const newest = messagesOf(fake.calls.at(-1)).at(-1)?.content;
+      expect(newest).toContain(
+        instructions === null ? "[Bot Instructions cleared." : "[Bot Instructions updated.",
+      );
+      if (instructions !== null) expect(newest).toContain(instructions);
+    },
+  );
+
   it("is queued 10 minutes after a Turn whose last Step's input was over 100,000 tokens", async () => {
     const { botId, send } = await botWith({
       rounds: [reporting(120_000, say("Here's your week.", true))],
@@ -206,6 +234,26 @@ describe("a Summary while the user is away", () => {
     expect(await awayJobs(botId)).toEqual([
       { status: "queued", runAfter: new Date(turn!.endedAt!.getTime() + 10 * minute) },
     ]);
+  });
+
+  it("still announces a rename on the next Turn when an away Summary ran first", async () => {
+    const { fake, client, botId, send, runDue, advance } = await botWith({
+      rounds: [
+        reporting(120_000, say("Here's your week.", true)),
+        round(text(prose)),
+        say("I'm here.", true),
+      ],
+    });
+    await send("plan my week");
+    advance(minute);
+    await client.bots.update({ botId, name: "Guide" });
+    advance(10 * minute);
+    await runDue();
+    expect(await summariesOf(botId)).toHaveLength(1);
+
+    await send("hello again");
+
+    expect(messagesOf(fake.calls.at(-1)).at(-1)?.content).toContain('Your name changed to "Guide"');
   });
 
   it("is keyed to the 1:1: a big Room Turn neither queues one nor cancels the 1:1's", async () => {

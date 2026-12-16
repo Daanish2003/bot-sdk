@@ -24,10 +24,18 @@ const inbox = {
   id: "b1",
   name: "Inbox Manager",
   model: "openai:gpt-6-luna",
+  instructions: null,
   createdAt,
   pausedAt: null,
 };
-const ada = { id: "b2", name: "Ada", model: "openai:gpt-6-luna", createdAt, pausedAt: null };
+const ada = {
+  id: "b2",
+  name: "Ada",
+  model: "openai:gpt-6-luna",
+  instructions: null,
+  createdAt,
+  pausedAt: null,
+};
 const idle = { turnStatus: null, lastMessage: null };
 
 const listed = (id: string, label: string): ListedModel => ({

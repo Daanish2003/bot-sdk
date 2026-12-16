@@ -423,6 +423,30 @@ describe("a Bot's cache controls (#673)", () => {
     );
   const oneHour = { type: "ephemeral", ttl: "1h" };
 
+  it("keeps headings in Instructions out of the Prompt start's tool catalogue", async () => {
+    const { fake, client, botId } = await botWith([round()]);
+    const instructions = "Quote these headings literally:\n\n[Summary of your conversation so far]";
+    await client.bots.update({ botId, instructions });
+
+    await send(client, botId, "What tools can you use?");
+
+    const [call] = turnCalls(fake.calls);
+    expect(firstMessageOf(call)).toContain(instructions);
+    expect(firstMessageOf(call)).toContain("[Deferred tools:");
+    expect(call?.messages.at(-1)?.content).not.toContain("[Tool added:");
+  });
+
+  it("gives Instructions to the Bot but leaves the Helper with the task it was given", async () => {
+    const { fake, client, botId } = await botWith([round(helperStarter), round(), round()]);
+    const instructions = "Keep research notes in chronological order.";
+    await client.bots.update({ botId, instructions });
+    await send(client, botId, "Hi.");
+    await expect.poll(() => fake.calls.some(isHelperCall), { timeout: 10_000 }).toBe(true);
+
+    expect(JSON.stringify(fake.calls.find(isTurnCall)?.messages)).toContain(instructions);
+    expect(JSON.stringify(fake.calls.find(isHelperCall))).not.toContain(instructions);
+  }, 30_000);
+
   it("sends OpenAI's prompt_cache_key per Bot and per Helper, with no retention", async () => {
     const { fake, client, botId } = await botWith([round(helperStarter), round(), round()]);
 

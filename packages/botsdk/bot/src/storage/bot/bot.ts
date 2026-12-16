@@ -18,6 +18,8 @@ export const bot = botsdkSchema.table("bot", {
     .unique()
     .references((): AnyPgColumn => conversation.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
+  /** The user's Instructions for this Bot (ADR 0038). */
+  instructions: text("instructions"),
   /** The Model the Bot runs on, `"provider:model"`, picked from the `models` plugin's list. */
   model: text("model").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),

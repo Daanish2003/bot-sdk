@@ -6,6 +6,7 @@
     "check-types": "tsc --noEmit",
     "eval:bot-memory": "node --import ./src/memory/register-ts.mjs src/memory/bot-run.ts",
     "eval:turn": "node --import ./src/memory/register-ts.mjs src/turn/run.ts",
+    "eval:instructions": "node --import ./src/memory/register-ts.mjs src/turn/instructions.ts",
     "eval:context": "node --import ./src/memory/register-ts.mjs src/turn/context.ts",
     "eval:ladder": "node --import ./src/memory/register-ts.mjs src/turn/ladder.ts",
     "eval:safety": "node --import ./src/memory/register-ts.mjs src/safety/run.ts",

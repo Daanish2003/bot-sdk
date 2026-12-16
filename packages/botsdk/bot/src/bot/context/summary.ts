@@ -279,6 +279,7 @@ export function historyTurns(
       id: botTurn.id,
       startedAt: botTurn.startedAt,
       input: botTurn.input,
+      instructions: botTurn.instructions,
       transcript: botTurn.transcript,
       promptStartId: botTurn.promptStartId,
     })
@@ -299,6 +300,28 @@ export function historyTurns(
       ),
     )
     .orderBy(asc(botTurn.startedAt), asc(botTurn.id));
+}
+
+/** The last Turn's Instructions, including when its input was replaced by an away Summary. */
+export async function lastInstructionsBefore(
+  db: Database | Transaction,
+  turn: BotConversation & { startedAt: Date },
+): Promise<{ instructions: string | null } | undefined> {
+  const [last] = await db
+    .select({ instructions: botTurn.instructions })
+    .from(botTurn)
+    .where(
+      and(
+        eq(botTurn.botId, turn.botId),
+        eq(botTurn.conversationId, turn.conversationId),
+        lt(botTurn.startedAt, turn.startedAt),
+        sql`jsonb_array_length(${botTurn.input}) > 0`,
+        noResetAfter(db, { botId: turn.botId }, botTurn.startedAt),
+      ),
+    )
+    .orderBy(desc(botTurn.startedAt), desc(botTurn.id))
+    .limit(1);
+  return last;
 }
 
 /**

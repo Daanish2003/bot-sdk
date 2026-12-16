@@ -32,14 +32,16 @@ export function ModelPicker({
   models,
   onSelect,
   invalid = false,
+  disabled = false,
 }: {
   /** The selected Model, `"provider:model"`. */
   value: string | undefined;
   /** The Models the user can pick (`models.list`). */
   models: ListedModel[];
   onSelect: (model: string) => void;
-  /** The selected Model can't be sent to (its Provider has no credentials). */
+  /** The selected Model is unavailable. */
   invalid?: boolean;
+  disabled?: boolean;
 }) {
   const { Link } = useChatAdapter();
   const { t, locale } = useI18n();
@@ -66,9 +68,11 @@ export function ModelPicker({
     >
       <PopoverTrigger
         aria-label={t("shell.model")}
+        aria-invalid={invalid || undefined}
+        disabled={disabled}
         className={cn(
           buttonVariants({ variant: "ghost", size: "sm" }),
-          "min-w-0",
+          "min-w-0 max-w-full",
           invalid && "text-destructive",
         )}
       >
@@ -80,7 +84,7 @@ export function ModelPicker({
             <span className="truncate">{selected.label}</span>
           </>
         ) : (
-          (value ?? t("shell.pickAModel"))
+          <span className="truncate">{value ?? t("shell.pickAModel")}</span>
         )}
         <ChevronDownIcon />
       </PopoverTrigger>

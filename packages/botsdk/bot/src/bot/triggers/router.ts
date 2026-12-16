@@ -361,7 +361,11 @@ export async function startTurn(
   const waiting = waitingIn(owner);
   const [first] = await tx.select({ id: botTrigger.id }).from(botTrigger).where(waiting).limit(1);
   if (!first) return undefined;
-  const oneToOne = await isOneToOne(tx, owner);
+  const [storedBot] = await tx
+    .select({ conversationId: bot.conversationId, instructions: bot.instructions })
+    .from(bot)
+    .where(eq(bot.id, botId));
+  const oneToOne = storedBot?.conversationId === conversationId;
   if (oneToOne) await cancelAwaySummary(deps, tx, botId);
   // Until its job starts and sets it (`turnStarted`), the Turn starts after every Message its
   // Triggers carry, even one stamped by a process whose clock runs ahead.
@@ -379,6 +383,7 @@ export async function startTurn(
     conversationId,
     status: "running",
     startedAt: new Date(startedAt),
+    instructions: storedBot?.instructions,
     jobId,
   });
   await tx.update(botTrigger).set({ turnId }).where(waiting);

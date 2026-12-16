@@ -50,6 +50,7 @@ export type Bot = {
   id: string;
   name: string;
   model: string;
+  instructions: string | null;
   createdAt: Date;
   pausedAt: Date | null;
 };
@@ -131,14 +132,28 @@ export type WarmSkipped =
 
 export type WarmResult = { warmed: true } | { warmed: false; skipped: WarmSkipped };
 
+const botName = storable(z.string().trim().min(1).max(100));
+
 /** `bots.create`'s input, besides `userId`. */
 export const createBotInput = z.object({
-  name: storable(z.string().trim().min(1).max(100)),
+  name: botName,
   model: z.string(),
 });
 
 /** The input of the methods that act on one of the user's Bots, besides `userId`. */
 export const botInput = z.object({ botId: z.uuid() });
+export const botInstructionsLimit = 8_000;
+export const updateBotInput = botInput
+  .extend({
+    name: botName.optional(),
+    model: z.string().optional(),
+    instructions: storable(z.string().max(botInstructionsLimit)).nullable().optional(),
+  })
+  .refine(
+    (input) =>
+      input.name !== undefined || input.model !== undefined || input.instructions !== undefined,
+    { error: "Give at least one Bot setting to update" },
+  );
 export const botThreadInput = botInput.extend({ page: threadPage });
 
 /**
@@ -149,6 +164,30 @@ export const botStopInput = z.object({ botId: z.uuid(), conversationId: z.uuid()
 
 /** `bots.reset`'s input, besides `userId`: the Bot, and its name typed to confirm (spec #1007). */
 export const resetBotInput = z.object({ botId: z.uuid(), name: z.string().max(100) });
+
+/** The Bot's exact name must be supplied to delete it permanently. */
+const roomToDeleteSchema = z.object({ conversationId: z.uuid(), name: z.string() });
+
+export const deleteBotInput = z.object({
+  botId: z.uuid(),
+  name: z.string().max(100),
+  expectedRooms: z.array(roomToDeleteSchema).optional(),
+});
+
+/** Counts and Rooms shown before a permanent Bot delete. */
+export type BotDeletePreview = {
+  conversations: number;
+  messages: number;
+  helpers: number;
+  approvals: number;
+  routines: number;
+  checkIns: number;
+  channelAccounts: number;
+  emailAddresses: number;
+  ruleProposals: number;
+  assignments: number;
+  rooms: z.infer<typeof roomToDeleteSchema>[];
+};
 
 /** `conversations.changes`' input, besides `userId`. */
 export const conversationChangesInput = z.object({
@@ -332,6 +371,8 @@ const bots = {
    * doesn't greet: its Conversation starts with no Message.
    */
   create: oc.input(createBotInput).output(type<Bot>()),
+  /** Renames one of the user's Bots. */
+  update: oc.input(updateBotInput).output(type<Bot>()),
   /** The user's Bots, the newest activity first, with their last sent Message and Turn status. */
   list: oc.output(type<ListedBot[]>()),
   /** One of the user's Bots and its thread; another user's is not found. */
@@ -355,6 +396,8 @@ const bots = {
    * gets a reset mark. `name` must be the Bot's name. Another user's Bot is not found.
    */
   reset: oc.input(resetBotInput).output(type<void>()),
+  deletePreview: oc.input(botInput).output(type<BotDeletePreview>()),
+  delete: oc.input(deleteBotInput).output(type<void>()),
   /**
    * One of the user's Bots' Tasks view (spec #1007): In progress, Scheduled and Done, in one read.
    * Another user's Bot is not found.

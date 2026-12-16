@@ -110,6 +110,35 @@ const summariesOf = (botId: string) =>
   getTestDb().select().from(botSummary).where(eq(botSummary.botId, botId));
 
 describe("a Turn that nears the context window", () => {
+  it("replaces Instructions in the newest message and freezes the replacement at the next Summary", async () => {
+    const { fake, client, botId } = await botWith([
+      say("First.", true),
+      reporting(800_000, say("Working.")),
+      round(text("The user asked for three examples.")),
+      say("Done.", true),
+      say("Cleared.", true),
+    ]);
+    const oldText = "Use short paragraphs.";
+    const newText = "Use one paragraph. " + "x".repeat(7_960) + "\nLast line.";
+    await client.bots.update({ botId, instructions: oldText });
+    await send(client, botId, "Ready?");
+    expect(contentOf(messagesOf(fake.calls[0])[0])).toContain(oldText);
+
+    await client.bots.update({ botId, instructions: newText });
+    await send(client, botId, "Give me three examples.");
+    expect(contentOf(messagesOf(fake.calls[1])[0])).toBe(contentOf(messagesOf(fake.calls[0])[0]));
+    const newest = contentOf(messagesOf(fake.calls[1]).at(-1));
+    expect(newest).toContain(newText);
+    expect(newest).toMatch(/replace.*earlier Instructions/i);
+    expect(newest).toContain("Give me three examples.");
+    expect(contentOf(messagesOf(fake.calls[3])[0])).toContain(newText);
+    expect(contentOf(messagesOf(fake.calls[3])[0])).not.toContain(oldText);
+
+    await client.bots.update({ botId, instructions: null });
+    await send(client, botId, "What changed?");
+    expect(contentOf(messagesOf(fake.calls[4]).at(-1))).toMatch(/Instructions.*cleared/i);
+  }, 30_000);
+
   it("summarizes before its next Step, then carries on from a new Prompt start", async () => {
     const { fake, client, botId } = await botWith([
       reporting(800_000, say("Looking into it now.")),

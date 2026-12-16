@@ -31,6 +31,7 @@ import {
   computerPrompt,
   spillPath,
   spillThreshold,
+  sha256,
   type LoopPromptStart,
 } from "../agent-loop";
 import { type FeatureSection, featureSectionsNow, featureTurnOf } from "./features";
@@ -53,6 +54,7 @@ import type { LoopKit } from "../agent-loop";
 
 import {
   definitionsOf,
+  instructionsBlock,
   loopPromptStart,
   previousTurnCall,
   type PromptStartParts,
@@ -61,7 +63,13 @@ import {
 import { createRoutineToolName, routinesPrompt } from "../routines";
 import { customRulesPrompt } from "../safety";
 
-import { historyFrom, historyTurns, summaryOf, writeSummary } from "./summary";
+import {
+  historyFrom,
+  historyTurns,
+  lastInstructionsBefore,
+  summaryOf,
+  writeSummary,
+} from "./summary";
 
 import {
   cancelCheckInToolName,
@@ -232,7 +240,12 @@ export type TodoItem = {
 };
 
 /** The Turn a context is built for. */
-export type ContextTurn = CatalogueTurn & { startedAt: Date };
+export type ContextTurn = CatalogueTurn & {
+  startedAt: Date;
+  botName: string;
+  instructions: string | null;
+  renamedAt?: Date | null;
+};
 
 /**
  * How a context reads what can change between Turns, once: the Bot's Routines, the enabled
@@ -283,7 +296,10 @@ export type BotContext = {
     kit: Pick<LoopKit, "liveActivity">,
     options: {
       db: Database | Transaction;
-      newest: (changeNotes: string | undefined) => Promise<ModelMessage[]>;
+      newest: (
+        changeNotes: string | undefined,
+        instructionsUpdate: string | undefined,
+      ) => Promise<ModelMessage[]>;
     },
   ) => Promise<TurnStart>;
 };
@@ -307,6 +323,8 @@ export async function build(
   const withComputer = Boolean(deps.computer);
   const parts = (now: Date): PromptStartParts =>
     startParts(turn, now, {
+      botName: turn.botName,
+      instructions: turn.instructions,
       tools: tools.tools,
       withComputer,
       withConnectors: hasConnectorFeature(deps),
@@ -321,12 +339,25 @@ export async function build(
       const { id } = await kit.liveActivity("prompt_start", undefined, async (tx) => ({
         id: await promptStartFor(tx, parts(deps.clock())),
       }));
-      const promptStart = withRoom(
-        await loopPromptStart(db, id, () => previousTurnCall(deps.db, turn)),
-        room,
-      );
+      const storedStart = await loopPromptStart(db, id, () => previousTurnCall(deps.db, turn));
+      const promptStart = withRoom(storedStart, room);
       const summary = await summaryOf(db, id);
       const earlier = await historyTurns(db, turn, summary, turn.startedAt);
+      // History can contain a replacement newer than the frozen start, including one this edit
+      // reverts. An away Summary can freeze an edit before the next Turn has announced it.
+      const retainedInput = earlier.filter((row) => row.input?.length).at(-1);
+      const lastInput =
+        retainedInput ??
+        (summary?.kind === "away" ? await lastInstructionsBefore(db, turn) : undefined);
+      const instructionsHash = turn.instructions === null ? undefined : sha256(turn.instructions);
+      const needsInstructionsUpdate =
+        (lastInput
+          ? lastInput.instructions !== turn.instructions
+          : summary === undefined && turn.instructions !== null) ||
+        (!retainedInput && storedStart.instructionsHash !== instructionsHash);
+      const instructionsUpdate = needsInstructionsUpdate
+        ? instructionsBlock(turn.instructions, true)
+        : undefined;
       // A mid-Turn Summary's Prompt start was built from what its Turn read at its start, so what
       // the Bot saw and did in that Turn counts as seen since it too.
       const seenSince: EarlierTurn[] = earlier.map((row) =>
@@ -337,6 +368,7 @@ export async function build(
       // What changed since the Prompt start, from what this Turn read: the features' sections and
       // the Routines as recorded, and the live tools.
       const changeNotes = await changeNotesFor(db, id, seenSince, {
+        turn,
         features,
         routines,
         customRules,
@@ -354,7 +386,7 @@ export async function build(
           load: async (summarized) =>
             withRoom(await loopPromptStart(db, summarized, async () => undefined), room),
         },
-        newest: await newest(changeNotes),
+        newest: await newest(changeNotes, instructionsUpdate),
         retired: promptStart.tools.filter((tool) => !known.has(tool.name)).map(retiredTool),
       };
     },
@@ -427,7 +459,12 @@ export async function newestRenderer(
     /** Whether the Bot's Model sees images. */
     canSee: () => Promise<boolean>;
   },
-): Promise<(changeNotes: string | undefined) => Promise<ModelMessage[]>> {
+): Promise<
+  (
+    changeNotes: string | undefined,
+    instructionsUpdate: string | undefined,
+  ) => Promise<ModelMessage[]>
+> {
   const cutTrigger = (id: string, text: string) =>
     text.length <= spillThreshold
       ? Promise.resolve(text)
@@ -459,13 +496,14 @@ export async function newestRenderer(
       ),
     canSee,
   };
-  return async (changeNotes) => {
+  return async (changeNotes, instructionsUpdate) => {
     const rendered = await newestInput(
       db,
       turn,
       since,
       todo,
       changeNotes,
+      instructionsUpdate,
       cutTrigger,
       userFiles,
       inRoom,
@@ -551,6 +589,7 @@ async function newestInput(
   since: Date | undefined,
   todo: TodoItem[] | null,
   changeNotes: string | undefined,
+  instructionsUpdate: string | undefined,
   cutTrigger: (id: string, text: string) => Promise<string>,
   userFiles: {
     /** Copies the files onto the Computer: each one's path there, in order, or null. */
@@ -717,11 +756,14 @@ async function newestInput(
     const time = timeNotice(turn.startedAt, zone);
     const notices = [
       changeNotes ? `${time}\n${changeNotes}` : time,
+      ...(instructionsUpdate ? [instructionsUpdate] : []),
       ...(newest.messageId ? [`[The user's message id, to react to it: ${newest.messageId}]`] : []),
       ...(reacted.length ? [reactionNotice(reacted)] : []),
       ...(todo?.length ? [todoNotice(todo, zone)] : []),
     ];
     newest.content = `${notices.join("\n\n")}\n\n${newest.content}`;
+  } else if (instructionsUpdate) {
+    inputs.push({ at: turn.startedAt.getTime(), content: instructionsUpdate });
   }
   // One input turn each, never a user Message: a Trigger's text opens with what woke the Bot.
   return inputs.map(({ content, images }) => ({
@@ -762,6 +804,8 @@ function startParts(
   turn: PromptStartParts["turn"],
   now: Date,
   {
+    botName,
+    instructions,
     tools,
     withComputer,
     withConnectors,
@@ -769,6 +813,8 @@ function startParts(
     routines,
     customRules,
   }: {
+    botName: string;
+    instructions: string | null;
     tools: AnyServerTool[];
     withComputer: boolean;
     /** Whether the Host installs `mcp`, which puts connectors in the ladder. */
@@ -783,6 +829,8 @@ function startParts(
   return {
     turn,
     now,
+    botName,
+    instructions,
     system: [
       { name: "rules", text: rules! },
       ...(computerBlock ? [{ name: "computer", text: computerBlock }] : []),
