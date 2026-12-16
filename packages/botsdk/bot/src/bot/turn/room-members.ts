@@ -60,15 +60,9 @@ async function lockRoom(tx: Transaction, conversationId: string, joiningBotId?: 
       .select({ botId: botRoomMember.botId })
       .from(botRoomMember)
       .where(eq(botRoomMember.conversationId, conversationId));
-    return [
-      conversationId,
-      ...(await oneToOnesOf(
-        db,
-        joiningBotId
-          ? [...members.map(({ botId }) => botId), joiningBotId]
-          : members.map(({ botId }) => botId),
-      )),
-    ];
+    const botIds = members.map(({ botId }) => botId);
+    if (joiningBotId) botIds.push(joiningBotId);
+    return [conversationId, ...(await oneToOnesOf(db, botIds))];
   });
 }
 

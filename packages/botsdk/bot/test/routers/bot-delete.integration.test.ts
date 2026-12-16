@@ -392,10 +392,18 @@ it.each(["SDK", "HTTP"] as const)("deletes a Bot from its Rooms through %s", asy
   ).toMatchObject([{ botId, lead: true }]);
   expect(await sdk.blobStore.get(sentFileBlobKey(file.id))).not.toBeNull();
 
+  const stale = { botId, name: "Ada", expectedRooms: [] };
+  await expect(
+    entry === "SDK" ? sdk.bots.delete({ userId, ...stale }) : client.bots.delete(stale),
+  ).rejects.toMatchObject({ code: "CONFLICT", data: { code: "error.botDeleteRoomsChanged" } });
   const preview = await sdk.bots.deletePreview({ userId, botId });
-  expect(preview).toMatchObject({ rooms: ["Last Bot"] });
+  expect(preview).toMatchObject({
+    rooms: [{ conversationId: solo.conversationId, name: "Last Bot" }],
+  });
   await expect(client.bots.deletePreview({ botId })).resolves.toEqual(preview);
-  await remove(botId, "Ada");
+  const confirmed = { ...stale, expectedRooms: preview.rooms };
+  if (entry === "SDK") await sdk.bots.delete({ userId, ...confirmed });
+  else await client.bots.delete(confirmed);
 
   await expect(client.rooms.get({ conversationId: solo.conversationId })).rejects.toMatchObject({
     code: "NOT_FOUND",
@@ -431,19 +439,22 @@ it.each(["SDK", "HTTP"] as const)(
       rounds: [
         assign("Writer", "Keep going"),
         round(),
+        assign("Scout", "Parent work"),
+        round(),
         assign("Ada", "Cancel me"),
         round(),
         (call) => {
           expect(JSON.stringify(call.messages)).toMatch(
             /Cancel me.{0,200}cancelled|cancelled.{0,200}Cancel me/i,
           );
-          return round(
-            toolCall({
-              name: "send_to_user",
-              input: { text: "Cancellation received", endTurn: true },
-            }),
-          );
+          return assign("Relay", "Replacement work");
         },
+        round(
+          toolCall({
+            name: "send_to_user",
+            input: { text: "Cancellation received", endTurn: true },
+          }),
+        ),
         (call) =>
           deferredTool("finish_assignment", {
             id: /Assignment ([0-9a-f-]{36})/.exec(JSON.stringify(call.messages.slice(1)))![1],
@@ -456,14 +467,23 @@ it.each(["SDK", "HTTP"] as const)(
     const { sdk, userId, botId, client } = await deletableBot({ adapterFor: () => fake.adapter });
     const writer = await sdk.bots.create({ userId, name: "Writer", model });
     const scout = await sdk.bots.create({ userId, name: "Scout", model });
+    const relay = await sdk.bots.create({ userId, name: "Relay", model });
+    const planner = await sdk.bots.create({ userId, name: "Planner", model });
     await sdk.bots.pause({ userId, botId: writer.id });
+    await sdk.bots.pause({ userId, botId: relay.id });
     await sdk.bots.send({ userId, botId, id: uuidv7(), text: "Assign Writer some work." });
     await drainJobs({ deps: sdk });
     await sdk.bots.pause({ userId, botId });
-    await client.bots.send({ botId: scout.id, id: uuidv7(), text: "Assign Ada some work." });
+    await client.bots.send({
+      botId: planner.id,
+      id: uuidv7(),
+      text: "Ask Scout to plan the work.",
+    });
     await drainJobs({ deps: sdk });
+    const [parent] = await sdk.assignments.list({ userId, botId: scout.id });
+    expect(parent).toMatchObject({ title: "Parent work", status: "blocked" });
     expect(await sdk.assignments.list({ userId, botId })).toMatchObject([
-      { title: "Cancel me", status: "open" },
+      { title: "Cancel me", status: "open", parent: { id: parent!.id } },
     ]);
 
     if (entry === "HTTP") await sdk.bots.pause({ userId, botId: scout.id });
@@ -474,6 +494,10 @@ it.each(["SDK", "HTTP"] as const)(
     expect((await client.bots.get({ botId: scout.id })).messages.at(-1)).toMatchObject({
       text: "Cancellation received",
     });
+
+    expect(await client.assignments.list({ botId: relay.id })).toMatchObject([
+      { title: "Replacement work", status: "open", parent: { id: parent!.id } },
+    ]);
 
     await client.bots.resume({ botId: writer.id });
     await drainJobs({ deps: sdk });

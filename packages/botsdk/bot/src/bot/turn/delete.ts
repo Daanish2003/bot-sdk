@@ -24,6 +24,8 @@ import {
 } from "../../storage";
 import {
   assignmentDeletionRecipients,
+  canWork,
+  wakeOnAssignments,
   cancelAssignmentsForDeletedBot,
 } from "../assignments/assignment";
 import { botDirectory, findBot, hintChanged, lockBotFiles, roomIdsOf } from "../conversation";
@@ -36,6 +38,32 @@ import { removeBotFromRooms } from "./room-members";
 
 const pendingRulesOf = (botId: string) =>
   and(eq(customRule.proposedByBotId, botId), eq(customRule.state, "proposed"));
+
+/** The Rooms in which this Bot is the last member. */
+async function roomsToDelete(db: BotSdkContext["db"] | Transaction, botId: string) {
+  const rows = await db
+    .select({ conversationId: conversation.id, name: conversation.title })
+    .from(botRoomMember)
+    .innerJoin(conversation, eq(conversation.id, botRoomMember.conversationId))
+    .where(
+      and(
+        eq(botRoomMember.botId, botId),
+        notExists(
+          db
+            .select({ id: botRoomMember.botId })
+            .from(botRoomMember)
+            .where(
+              and(
+                eq(botRoomMember.conversationId, conversation.id),
+                ne(botRoomMember.botId, botId),
+              ),
+            ),
+        ),
+      ),
+    )
+    .orderBy(asc(conversation.title), asc(conversation.id));
+  return rows.map(({ conversationId, name }) => ({ conversationId, name: name ?? "" }));
+}
 
 /** Snapshot of what goes with the user's Bot. The delete checks the name again under lock. */
 export async function previewBotDelete(
@@ -67,27 +95,7 @@ export async function previewBotDelete(
     db.select({ n: count() }).from(channelAccount).where(eq(channelAccount.botId, botId)),
     db.select({ n: count() }).from(channelEmailAddress).where(eq(channelEmailAddress.botId, botId)),
     db.select({ n: count() }).from(customRule).where(pendingRulesOf(botId)),
-    db
-      .select({ name: conversation.title })
-      .from(botRoomMember)
-      .innerJoin(conversation, eq(conversation.id, botRoomMember.conversationId))
-      .where(
-        and(
-          eq(botRoomMember.botId, botId),
-          notExists(
-            db
-              .select({ id: botRoomMember.botId })
-              .from(botRoomMember)
-              .where(
-                and(
-                  eq(botRoomMember.conversationId, conversation.id),
-                  ne(botRoomMember.botId, botId),
-                ),
-              ),
-          ),
-        ),
-      )
-      .orderBy(asc(conversation.title), asc(conversation.id)),
+    roomsToDelete(db, botId),
   ]);
   return {
     conversations: 1,
@@ -99,7 +107,7 @@ export async function previewBotDelete(
     channelAccounts: channelAccounts!.n,
     emailAddresses: emailAddresses!.n,
     ruleProposals: ruleProposals!.n,
-    rooms: rooms.map(({ name }) => name ?? ""),
+    rooms,
   };
 }
 
@@ -107,17 +115,32 @@ export async function previewBotDelete(
 export async function deleteBot(
   deps: BotSdkContext,
   userId: string,
-  { botId, name }: { botId: string; name: string },
+  {
+    botId,
+    name,
+    expectedRooms,
+  }: { botId: string; name: string; expectedRooms?: BotDeletePreview["rooms"] },
 ): Promise<void> {
   const found = await findBot(deps.db, userId, botId);
   if (!found) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
 
   const conversationId = found.conversationId;
-  const { afterCommit, changed } = await deps.db.transaction(async (tx) => {
+  const recipients = await assignmentDeletionRecipients(deps.db, botId);
+  const modelAccess = new Map(
+    await Promise.all(
+      recipients.map(
+        async ({ botId, model }) =>
+          [botId, { model, canRun: await canWork(deps, { userId, model }) }] as const,
+      ),
+    ),
+  );
+  const { afterCommit, surviving, notified } = await deps.db.transaction(async (tx) => {
     await lockConversationSet(tx, async (db) => [
       conversationId,
       ...(await roomIdsOf(db, botId)),
-      ...(await assignmentDeletionRecipients(db, botId)),
+      ...(await assignmentDeletionRecipients(db, botId)).map(
+        ({ conversationId }) => conversationId,
+      ),
     ]);
     const [current] = await tx
       .select({ name: bot.name })
@@ -127,6 +150,23 @@ export async function deleteBot(
     if (!current) throw rpcError("NOT_FOUND", "error.botNotFound", "Bot not found");
     if (current.name !== name) {
       throw rpcError("BAD_REQUEST", "error.botDeleteName", "The name doesn't match the Bot's");
+    }
+
+    if (expectedRooms) {
+      const rooms = await roomsToDelete(tx, botId);
+      const expectedNames = new Map(
+        expectedRooms.map(({ conversationId, name }) => [conversationId, name]),
+      );
+      if (
+        rooms.length !== expectedRooms.length ||
+        rooms.some(({ conversationId, name }) => expectedNames.get(conversationId) !== name)
+      ) {
+        throw rpcError(
+          "CONFLICT",
+          "error.botDeleteRoomsChanged",
+          "The Rooms to delete have changed",
+        );
+      }
     }
 
     const now = deps.clock();
@@ -140,7 +180,13 @@ export async function deleteBot(
     await deleteBotCheckIns(deps, tx, owner, now);
     await tx.delete(customRule).where(pendingRulesOf(botId));
 
-    const notified = await cancelAssignmentsForDeletedBot(deps, tx, { ...found, userId }, now);
+    const notified = await cancelAssignmentsForDeletedBot(
+      deps,
+      tx,
+      { ...found, userId },
+      modelAccess,
+      now,
+    );
     const { empty, surviving } = await removeBotFromRooms(tx, botId, rooms, now);
     const deleted = await deleteConversations(deps, tx, {
       userId,
@@ -150,11 +196,18 @@ export async function deleteBot(
     if (deps.computer) {
       await deps.runner.enqueueIn(tx, botDeleteComputerJobName, { botId, userId, screens });
     }
-    return { afterCommit: deleted.afterCommit, changed: [...surviving, ...notified] };
+    return { afterCommit: deleted.afterCommit, surviving, notified };
   });
   deps.runner.wake();
   await afterCommit();
-  for (const id of new Set(changed)) await hintChanged(deps, id);
+  for (const id of surviving) await hintChanged(deps, id);
+  for (const recipient of new Map(notified.map((row) => [row.botId, row])).values()) {
+    await hintChanged(deps, recipient.conversationId);
+    // The assigner or its Model may have changed while the deletion acquired its locks.
+    if (modelAccess.get(recipient.botId)?.model !== recipient.model) {
+      await wakeOnAssignments(deps, { ...recipient, userId });
+    }
+  }
 }
 
 /** Capture the slots before their rows disappear, including opens still finishing after Stop. */

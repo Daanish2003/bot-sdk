@@ -11,7 +11,6 @@ import { lastSeqOf } from "../chat/change-log";
 import type { BotSdkContext } from "../plugin";
 import { parseInput, type WithUser } from "../rpc-error";
 import { botMessages, botMessagePage, createRoom, findRoom, listRooms } from "./conversation";
-import { lockConversationSet, oneToOnesOf } from "./triggers";
 import {
   addRoomMember,
   deleteRoom,
@@ -49,13 +48,8 @@ export function roomsApi(sdk: BotSdkContext) {
      * Creates a Room named `name` with two or more of the user's Bots, the first the lead. Fewer
      * than two, another user's Bot, or two Bots of the same name is refused.
      */
-    create: async ({ userId, ...rest }: WithUser<typeof createRoomInput>) => {
-      const input = parseInput(createRoomInput, rest);
-      return sdk.db.transaction(async (tx) => {
-        await lockConversationSet(tx, (db) => oneToOnesOf(db, input.botIds));
-        return createRoom(tx, userId, input, sdk.clock());
-      });
-    },
+    create: async ({ userId, ...rest }: WithUser<typeof createRoomInput>) =>
+      createRoom(sdk.db, userId, parseInput(createRoomInput, rest), sdk.clock()),
 
     /**
      * Sends the user's Message to their Room and returns it: a Message that mentions no one wakes

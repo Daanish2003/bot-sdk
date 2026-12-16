@@ -113,7 +113,9 @@ export const assignmentOutcomeInput = z
 
 /** How the Trigger that tells a Bot an Assignment was cancelled starts. */
 const assignmentCancelPrefix = "assignment_cancel:";
-const deletedAssigneeSuffix = ":deleted";
+// A deleted assignee's Assignment row is gone. Its result Trigger carries the chain context.
+const deletedAssigneePrefix = "assignment_deleted:";
+const deletedAssigneeNotice = `${deletedAssigneePrefix}[0-9a-f-]{36}:[0-9]+:(-|[0-9a-f-]{36})`;
 
 /** How the first line of an Assignment's Trigger text ends, naming it. */
 const quotedTitle = (title: string) => JSON.stringify(title);
@@ -363,6 +365,34 @@ export async function assignmentsOfTurn(
   let apart = false;
   const notices = triggers.filter((row) => row.source === "assignment");
   if (notices.length > 0) {
+    const deletions = notices
+      .filter(({ id }) => id.startsWith(deletedAssigneePrefix))
+      .map(({ id }) => {
+        const [, , depth, parentId] = id.split(":");
+        return { depth: Number(depth), parentId: parentId === "-" ? undefined : parentId };
+      });
+    const parentIds = deletions.flatMap(({ parentId }) => (parentId ? [parentId] : []));
+    const liveParents =
+      parentIds.length > 0
+        ? await tx
+            .select({ id: botAssignment.id, depth: botAssignment.depth })
+            .from(botAssignment)
+            .where(
+              and(
+                inArray(botAssignment.id, parentIds),
+                eq(botAssignment.assignedBotId, turn.botId),
+                notInArray(botAssignment.status, endedStatuses),
+              ),
+            )
+        : [];
+    for (const { depth, parentId } of deletions) {
+      const liveParent = liveParents.find(({ id }) => id === parentId);
+      if (liveParent) on.set(liveParent.id, liveParent.depth);
+      else {
+        reached = Math.max(reached, depth);
+        apart = true;
+      }
+    }
     const parent = alias(botAssignment, "parent");
     const taken = await tx
       .select({
@@ -1026,17 +1056,22 @@ async function missedResults(db: Database | Transaction, botId: string): Promise
       and(
         eq(botTrigger.botId, botId),
         eq(botTrigger.source, "assignment"),
-        like(botTrigger.id, `${assignmentResultPrefix}%${deletedAssigneeSuffix}`),
-        isNotNull(botTrigger.skippedAt),
+        sql`${botTrigger.id} ~ ${"^" + deletedAssigneeNotice + "$"}`,
+        isNotNull(botTrigger.text),
         notExists(
           db
             .select({ id: replay.id })
             .from(replay)
+            .leftJoin(botTurn, eq(botTurn.id, replay.turnId))
             .where(
               and(
                 eq(replay.botId, botId),
                 isNull(replay.skippedAt),
-                sql`${replay.id} like ${botTrigger.id} || ':%'`,
+                or(eq(replay.id, botTrigger.id), sql`${replay.id} like ${botTrigger.id} || ':%'`),
+                or(
+                  noResetAfter(db, { botId }, replay.receivedAt),
+                  and(lte(replay.receivedAt, botTurn.startedAt), isNotNull(botTurn.usage)),
+                ),
               ),
             ),
         ),
@@ -1648,13 +1683,13 @@ const openAssignmentsTo = (botId: string) =>
   and(eq(botAssignment.assignedBotId, botId), notInArray(botAssignment.status, endedStatuses));
 
 /** The assigners' 1:1 Conversations to lock alongside the deleted Bot's. */
-export async function assignmentDeletionRecipients(tx: Transaction, botId: string) {
+export async function assignmentDeletionRecipients(tx: Database | Transaction, botId: string) {
   const rows = await tx
-    .selectDistinct({ conversationId: bot.conversationId })
+    .selectDistinct({ botId: bot.id, conversationId: bot.conversationId, model: bot.model })
     .from(botAssignment)
     .innerJoin(bot, eq(bot.id, botAssignment.assignerBotId))
     .where(openAssignmentsTo(botId));
-  return rows.map(({ conversationId }) => conversationId);
+  return rows;
 }
 
 /**
@@ -1665,12 +1700,14 @@ export async function cancelAssignmentsForDeletedBot(
   deps: BotSdkContext,
   tx: Transaction,
   owner: { id: string; userId: string; conversationId: string },
+  modelAccess: ReadonlyMap<string, { model: string; canRun: boolean }>,
   now: Date,
-): Promise<string[]> {
+) {
   const incoming = await tx
     .select({
       id: botAssignment.id,
       title: botAssignment.title,
+      depth: botAssignment.depth,
       assignerBotId: botAssignment.assignerBotId,
       assignerConversationId: bot.conversationId,
       assignerModel: bot.model,
@@ -1683,7 +1720,7 @@ export async function cancelAssignmentsForDeletedBot(
     .leftJoin(bot, eq(bot.id, botAssignment.assignerBotId))
     .where(openAssignmentsTo(owner.id))
     .orderBy(asc(botAssignment.createdAt), asc(botAssignment.id));
-  const changed: string[] = [];
+  const changed: { botId: string; conversationId: string; model: string }[] = [];
   for (const row of incoming) {
     const moved = await moveToCancelled(
       deps,
@@ -1711,17 +1748,19 @@ export async function cancelAssignmentsForDeletedBot(
         now,
       );
     const trigger = {
-      id: `${assignmentResultTriggerId(row.id)}${deletedAssigneeSuffix}`,
+      id: `${deletedAssigneePrefix}${row.id}:${row.depth}:${parentAssignmentId ?? "-"}`,
       botId: assignerBotId,
       conversationId: assignerConversationId,
       source: "assignment" as const,
       channel: handOverChannel(row),
       text:
         `Assignment ${row.id} was cancelled because the assigned Bot was deleted: ${quotedTitle(row.title)}` +
-        (row.assignerTrusted ? "" : ` ${untrustedNote(untrustedFrom(row))}`),
+        (parentAssignmentId ? `\nThis was part of your Assignment ${parentAssignmentId}.` : "") +
+        (row.assignerTrusted ? "" : `\n${untrustedNote(untrustedFrom(row))}`),
       receivedAt: now,
     };
-    if (await canWork(deps, { userId: owner.userId, model: assignerModel })) {
+    const access = modelAccess.get(assignerBotId);
+    if (access?.canRun && access.model === assignerModel) {
       await receive(deps, tx, trigger);
     } else {
       await tx.insert(botTrigger).values({ ...trigger, skippedAt: now, skipReason: "cancelled" });
@@ -1732,7 +1771,11 @@ export async function cancelAssignmentsForDeletedBot(
         now,
       );
     }
-    changed.push(assignerConversationId);
+    changed.push({
+      botId: assignerBotId,
+      conversationId: assignerConversationId,
+      model: assignerModel,
+    });
   }
   return changed;
 }

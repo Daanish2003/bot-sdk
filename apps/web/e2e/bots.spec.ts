@@ -335,6 +335,7 @@ for (const width of [1440, 390]) {
     await createBot(page, "Disposable");
     const botUrl = page.url();
     await createBot(page, "Keeper");
+    await createBot(page, "Backup");
     for (const roomName of ["Shared Room", "Last Bot Room"]) {
       await page.goto("/bots");
       await page.getByRole("button", { name: "New Room" }).click();
@@ -385,9 +386,10 @@ for (const width of [1440, 390]) {
     await page.getByRole("link", { name: /Shared Room/ }).click();
     await expect(page.getByText("Deleted Bot", { exact: true })).toBeVisible();
     await expect(page.locator("[data-room-message]").last()).toContainText(botReply);
-    await page.getByRole("button", { name: "Room settings" }).click();
+    await page.getByRole("button", { name: "Room menu" }).click();
     const roomSettings = page.getByRole("dialog", { name: "Room settings" });
     await expect(roomSettings.getByRole("button", { name: "Delete Room" })).toBeEnabled();
+    await expect(roomSettings.getByRole("button", { name: "Add Backup" })).toBeEnabled();
     await page.goto(botUrl);
     // The Bot query retries before showing the error for a stale link.
     await expect(page.getByRole("main").getByText("Bot not found", { exact: true })).toBeVisible({

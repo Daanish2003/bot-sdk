@@ -46,6 +46,10 @@ export function BotDeleteControl({
   const { rooms = [], ...counts } = preview.data ?? {};
   const deletion = useMutation(
     orpc.bots.delete.mutationOptions({
+      onError: () => {
+        setTyped("");
+        void preview.refetch();
+      },
       onSuccess: async () => {
         const list = orpc.bots.list.queryKey();
         queryClient.setQueryData(list, (bots) => bots?.filter(({ id }) => id !== bot.id));
@@ -53,6 +57,7 @@ export function BotDeleteControl({
         setTyped("");
         await onDeleted?.();
         void queryClient.invalidateQueries({ queryKey: list });
+        void queryClient.invalidateQueries({ queryKey: orpc.rooms.key() });
         void queryClient.invalidateQueries({
           queryKey: orpc.bots.get.queryOptions({ input: { botId: bot.id } }).queryKey,
         });
@@ -68,10 +73,11 @@ export function BotDeleteControl({
       deletion.reset();
     }
   };
-  const canDelete = preview.isSuccess && typed === bot.name && !deletion.isPending;
+  const canDelete =
+    preview.isSuccess && !preview.isFetching && typed === bot.name && !deletion.isPending;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (canDelete) deletion.mutate({ botId: bot.id, name: typed });
+    if (canDelete) deletion.mutate({ botId: bot.id, name: typed, expectedRooms: rooms });
   };
 
   return (
@@ -102,8 +108,8 @@ export function BotDeleteControl({
             <div>
               <p>{t("bots.deleteRooms")}</p>
               <ul className="list-disc break-words pl-5">
-                {rooms.map((name, index) => (
-                  <li key={index}>{name}</li>
+                {rooms.map(({ conversationId, name }) => (
+                  <li key={conversationId}>{name}</li>
                 ))}
               </ul>
             </div>
