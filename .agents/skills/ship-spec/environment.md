@@ -36,6 +36,8 @@ The notes below were mostly written on Windows. On Linux, where they disagree, t
 - **More load flakes (#1167):** bot-screen "never closes the Screen once another Helper…" failed in 3 full verifies, and rooms "interrupts only the running Turns…" in 1. Each passed alone every time, and the first also failed on the baseline.
 - **ADRs and a seam the review can't fix alone (#1167):** the branch review's R2 and R24 each needed a wider feature or core service. Filing them as follow-ups kept the review fixes moving, and the last finding's symptom was fixed without the wider seam.
 
+- **Recovery files on Linux (#1435).** A reboot cleared /tmp during an overnight usage-limit pause. Keep run briefs, patch backups, logs, and the recovery pointer in a private directory under /var/tmp until cleanup is complete.
+
 ## Windows again (#1168, 2026-11-03)
 
 - **Ports:** Postgres is on `127.0.0.1:5435` and Redis on 6380. `verify.sh` hardcodes 5433, so a scratchpad copy with the port changed ran every verify. No `psql`, `flock` or `python` on PATH: use `docker exec ai-chat-postgres psql -U postgres`, and a `mkdir` lock in place of `flock` for the e2e queue.
@@ -138,6 +140,8 @@ The notes below were mostly written on Windows. On Linux, where they disagree, t
 - **An agent's backup stash outlives its ticket (#875):** #909's agent left "909 wip before merging 910" on the shared stash stack. Find it by message (`git stash list --format='%gd %gs'`) and drop that entry once the ticket is merged.
 - **A deleted package leaves its folder in old worktrees (#875):** after #913 removed every tracked file of `packages/bot-sdk`, the integration worktree still held its untracked `node_modules` and `.turbo`. Remove the folder before the verify, or tools still see a package there.
 - **Compare with main in a throwaway worktree (#875):** `git worktree add --detach .claude/worktrees/main-e2e origin/main`, then `pnpm install --frozen-lockfile --prefer-offline` (about 1.5 minutes) and the e2e script pointed at it, with its own `ai-chat_e2e_main<spec>` database. Its folder refused removal (EPERM) right after the run, and was removed fine at the end-of-run cleanup.
+
+- **T3 delegate interruptions (#1435).** A stopped implementer can leave a commit, staged changes, or intent-to-add entries. Inspect git status and log, preserve the precise diff, and give the next agent the saved commit or patch in its T3-provisioned worktree. Staging verified content before stashing preserved intent-to-add files when plain git stash push refused.
 
 ## Databases and services
 
@@ -275,6 +279,10 @@ The notes below were mostly written on Windows. On Linux, where they disagree, t
 - **Post a ticket's "left for later" notes on the later ticket (#1055):** each hand-back listed gaps it left (lookups still on the 1:1, Room delivery, a Room Summary leaking into 1:1 Turns). A run-note comment on the ticket that owns each gap, before that ticket launched, got every one built; the implementer reads its comments in step 2.
 - **A prefactor that changes a key leaves old one-key callers (#1055):** #1056 moved Turns from Bot to (Bot, Conversation), and `stopBot`, `runningTurnOf` callers such as the Ban path and the Bot page Stop kept the old meaning (1:1 only). Only the branch review caught them. When a spec rekeys an entity, have the branch review grep every caller of the old one-key helpers.
 - **Features that span Conversations need one lock order (#1055):** a Room Turn ended under the Room lock and then wrote the Bot's 1:1 row, while pause locked 1:1 first. The fix was one id-ordered lock set re-read after locking (`lockConversationSet`). Brief any ticket that writes to two Conversations in one transaction to take both locks up front in id order.
+
+- **Full verify recovered after interruption (#1435).** Vitest's summary showed passing tests, but the enclosing command was interrupted before VERIFY OK and Playwright never started. Capture the exit status in a retained file and check both success records before pushing.
+- **Current local e2e ports (#1435).** Read apps/web/e2e/env.ts for the current server and fake Ollama ports (3111 and 11535 in this run). The shared Linux flock keeps Playwright runs from colliding.
+- **Cross-ticket fixture contracts (#1435).** Case-insensitive Bot name checks exposed old fixtures with duplicate creates. Seed legacy duplicates directly only in tests for pre-existing data. Required Bot fields and exact UI copy also affect export and Room tests outside targeted suites.
 
 ## Slots
 
