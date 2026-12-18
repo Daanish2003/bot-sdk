@@ -11,7 +11,7 @@ Supersedes ADR 0029 (publishable packages: a Bot core, features and adapters) an
 - **Nothing is published.** The 17 `@botsdk/*` packages become private and lose their `publishConfig`. They keep their names until one mechanical rename to the product scope, scheduled as the first build step, together with renaming the GitHub repo to `luna`.
 - **The seams stay, as internal boundaries.** The core, feature and adapter split, the provider and Channel seams, the Computer provider seam and the setup hooks remain, because the product still needs pluggable Channels, Providers and Computers. They are no longer a public interface with a versioning promise.
 - **No embedding Host.** Luna signs in its own users and serves its own routes. The glossary retires **Bot SDK** and **Host** for **Deployment** (one running instance), **Operator** (the person who runs it) and **Admin** (a role inside it). Host credentials becomes Deployment credentials.
-- **The name is Luna.** The repo and packages are named `luna` and `@luna/*`. The domain is separate and not fixed to the name, so the owner can choose any. Claiming the `luna` npm organisation is an owner step in the build order; a trademark check before any public launch is also the owner's.
+- **The name is Luna.** The repo and packages are named `luna` and `@luna/*`. The domain is separate and not fixed to the name: Luna is served from a subdomain of the owner's own domain. Nothing is published to npm, the App Store or the Play Store, so no npm organisation or developer account is needed, and `@luna/*` are private workspace names only.
 
 ## Considered Options
 
