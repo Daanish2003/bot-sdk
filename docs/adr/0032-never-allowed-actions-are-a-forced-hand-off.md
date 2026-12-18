@@ -1,5 +1,5 @@
 ---
-Status: accepted
+Status: accepted; amended by ADR 0043 (the never-allowed list stays as a floor under the approval modes)
 ---
 
 # Never-allowed actions are a hand-off no rule or Approval can change

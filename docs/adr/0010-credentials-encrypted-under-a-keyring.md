@@ -1,5 +1,5 @@
 ---
-Status: accepted
+Status: accepted; amended by ADR 0042 (content is also encrypted under per-space data keys)
 ---
 
 # Stored secrets are encrypted under a keyring and rotated with `chat.rotateKeys()`

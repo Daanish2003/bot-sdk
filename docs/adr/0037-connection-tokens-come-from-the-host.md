@@ -1,5 +1,5 @@
 ---
-Status: accepted
+Status: accepted; amended by ADR 0043 (optional aggregator; MCP OAuth for user-added servers)
 ---
 
 # A Connection's token comes from the Host through a hook

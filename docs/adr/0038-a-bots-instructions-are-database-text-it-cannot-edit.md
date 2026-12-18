@@ -1,5 +1,5 @@
 ---
-Status: accepted
+Status: accepted; amended by ADR 0043 (a Bot may edit other Bots' Instructions behind a switch)
 ---
 
 # A Bot's Instructions are database text it cannot edit

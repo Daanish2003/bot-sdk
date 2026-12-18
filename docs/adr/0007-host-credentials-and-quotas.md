@@ -1,5 +1,5 @@
 ---
-Status: accepted
+Status: accepted; amended by ADR 0043 (money Quota and Deployment credentials dropped; organization billing replaces them)
 ---
 
 # Host credentials with per-user Quotas

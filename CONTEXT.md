@@ -1,16 +1,16 @@
-# ai-chat
+# Luna
 
 A personal app for always-on Bots: signed-in users have Bots that work for them and talk to them in a chat thread.
 
 ## Language
 
-**Bot SDK**:
-The reusable SDK others install to give their users Bots. Bots, their Conversations, Turns, Routines, Helpers, Channels and the Computer are its core. Memory, Skills, Knowledge and Connections are optional features a Host turns on, and anyone can write another. It knows users only by id.
-_Avoid_: Chat SDK, agent SDK, library, chat module, plugin
+**Deployment**:
+One running instance of Luna, with its own database, users, Provider and Tool credentials and defaults. An Operator runs it. What a Deployment supplies for all its users (starting Task kinds, default Models, Deployment credentials) is a default a user can override.
+_Avoid_: Host, Bot SDK, instance, tenant, server
 
-**Host**:
-An app that embeds the Bot SDK and supplies its users and a Postgres database. It signs its users in itself and decides whether, and where, the Bot SDK's routes are served. The web app in this repo is one Host.
-_Avoid_: Consumer, client app, integrator
+**Operator**:
+The person who runs a Deployment: sets it up, supplies its credentials and defaults, and decides who is an Admin. The Admin role is what the Operator gives to users inside it.
+_Avoid_: Host, owner, sysadmin
 
 **Conversation**:
 The chat thread between a user and one of their Bots, or several in a Room. A Bot has exactly one 1:1 Conversation with the user, and a Conversation only ever grows at the end.
@@ -37,28 +37,28 @@ Choosing which Model does a Turn, or a Helper's task, when it starts: the reques
 _Avoid_: Router (that queues Triggers), model router, auto model
 
 **Task kind**:
-A named kind of request, such as Quick, Coding, Deep work or Writing, described in a few words so a request can be labelled with it. The Host supplies a starting set, and a user can add, change or remove kinds. Needing a computer, images or files is never a Task kind; it only rules out Models that can't.
+A named kind of request, such as Quick, Coding, Deep work or Writing, described in a few words so a request can be labelled with it. The Deployment supplies a starting set, and a user can add, change or remove kinds. Needing a computer, images or files is never a Task kind; it only rules out Models that can't.
 _Avoid_: Category, intent, task (an ordinary word)
 
 **Model rule**:
-The ordered list of Models for one Task kind. The Host sets defaults, a user's rule replaces the Host's for all their Bots, and a Bot's rule replaces its user's.
+The ordered list of Models for one Task kind. The Deployment sets defaults, a user's rule replaces the Deployment's for all their Bots, and a Bot's rule replaces its user's.
 _Avoid_: Mapping, preference, fallback list
 
 **Provider credentials**:
 What one user supplies to reach one Provider: usually an API key, sometimes with an account or region, or just a host for a local Provider. For OpenAI it can instead be a linked ChatGPT plan, made by signing in to ChatGPT, which reaches only the Models the plan offers and is used only when the user has no OpenAI API key. When a user has them for a Provider, their Bots' Turns and Helpers on it always use them and never count against their Quota.
 _Avoid_: Provider key, API key (ambiguous), token, BYOK key, ChatGPT Connection
 
-**Host credentials**:
-Provider or Tool credentials the Host supplies for all its users, with the Models it offers on them. Turns and Helpers on them count against the user's Quota.
-_Avoid_: Server key, free tier key, platform key
+**Deployment credentials**:
+Provider or Tool credentials the Deployment supplies for all its users, with the Models it offers on them. Turns and Helpers on them count against the user's Quota.
+_Avoid_: Host credentials, server key, free tier key, platform key
 
 **Quota**:
-How much a user may spend on Host credentials per window (a day or a month), set by the Host per user. It is measured in money, and unlimited when the Host sets none. A Bot's Turns and Helpers spend from it. It is checked before a Turn and before each paid tool call (a web search, a Generated image), never by cutting a reply off.
+How much a user may spend on Deployment credentials per window (a day or a month), set by the Operator per user. It is measured in money, and unlimited when the Operator sets none. A Bot's Turns and Helpers spend from it. It is checked before a Turn and before each paid tool call (a web search, a Generated image), never by cutting a reply off.
 _Avoid_: Limit, allowance, credits, free tier
 
 **Admin**:
-A user of the Host who runs it for everyone else: sees each user's spend, changes a user's Quota, Bans and unbans users, and turns off a user's two-factor sign-in when they have lost every way to pass it. An Admin never reads another user's Conversations.
-_Avoid_: Operator (that is the person; Admin is the role), superuser, moderator
+A user of the Deployment whom the Operator trusts to run it for everyone else: sees each user's spend, changes a user's Quota, Bans and unbans users, and turns off a user's two-factor sign-in when they have lost every way to pass it. An Admin never reads another user's Conversations.
+_Avoid_: Operator (that is the person who runs the Deployment; Admin is the role inside it), superuser, moderator
 
 **Ban**:
 An Admin shutting a user out, for good or until a set date: the user is signed out everywhere, can't sign in by any method, their running Turns and Helpers stop, and no Routine, Check-in or Channel message of theirs starts a Turn until the Ban ends.
@@ -69,11 +69,11 @@ A user's own API key for a non-LLM service a tool needs, such as web search. Wit
 _Avoid_: Search key, Provider credentials (those are for Providers only)
 
 **Connection**:
-A user's sign-in to one of the apps the Host offers, such as Gmail or GitHub. Its tools come from an MCP server or from the Host itself. A user has at most one Connection per app. All of the user's Bots can use its tools, except a Bot the user limits to other Connections; the limit covers its Connector tools and is not a security wall. Signing in to a site in a Screen's Chrome is not a Connection.
+A user's sign-in to one of the apps the Deployment offers, such as Gmail or GitHub. Its tools come from an MCP server or from Luna itself. A user has at most one Connection per app. All of the user's Bots can use its tools, except a Bot the user limits to other Connections; the limit covers its Connector tools and is not a security wall. Signing in to a site in a Screen's Chrome is not a Connection.
 _Avoid_: Integration, connector, aggregator, MCP credential, Tool credential (that is an API key)
 
 **Connector tool**:
-A tool a Bot gets from one of its user's Connections. It is a Deferred tool, and a call to it is checked by Auto-review, except for tools the MCP server or the Host marks approval-free. When its Connection is gone or broken, the tool stays listed and the call returns an error telling the Bot to ask the user to reconnect.
+A tool a Bot gets from one of its user's Connections. It is a Deferred tool, and a call to it is checked by Auto-review, except for tools the MCP server or Luna marks approval-free. When its Connection is gone or broken, the tool stays listed and the call returns an error telling the Bot to ask the user to reconnect.
 _Avoid_: MCP tool, integration tool
 
 **Approval**:
@@ -113,7 +113,7 @@ A short-term detail a Bot keeps, dated, that is in its prompt for two days and a
 _Avoid_: Scratchpad, reminder, Check-in (that wakes the Bot)
 
 **Image Model**:
-The Model a user picks for Generated images, independent of their Bots' Models. When they pick none, the Host's default is used; with no default, a Bot's `generate_image` call returns an error asking the user to pick one.
+The Model a user picks for Generated images, independent of their Bots' Models. When they pick none, the Deployment's default is used; with no default, a Bot's `generate_image` call returns an error asking the user to pick one.
 _Avoid_: Image generator, image Provider
 
 **Bot**:
@@ -125,7 +125,7 @@ What the user writes about how one Bot should work. Only the user edits them, an
 _Avoid_: System prompt, persona, custom prompt
 
 **Bot template**:
-A starting copy of a Bot's setup (a suggested name, Instructions, Model, Skills, Routines, its own Custom Rules and its Connection limit), supplied by the Host or saved by the user from one of their Bots. It never holds Memory or Secrets. A Bot made from it does not follow later changes to it, and its Routines still need the user's Approval.
+A starting copy of a Bot's setup (a suggested name, Instructions, Model, Skills, Routines, its own Custom Rules and its Connection limit), supplied by the Deployment or saved by the user from one of their Bots. It never holds Memory or Secrets. A Bot made from it does not follow later changes to it, and its Routines still need the user's Approval.
 _Avoid_: Template (the Computer has one too), preset, blueprint
 
 **Turn**:
@@ -183,7 +183,7 @@ One Bot's work in one place, in three sections: In progress (the running Turn, i
 _Avoid_: Task list, to-do, activity feed
 
 **Bot pause**:
-The user holding one Bot still until they resume it: its Turn and Helpers stop, nothing wakes it, and what comes due meanwhile (a Routine run, a Check-in, a webhook call) is skipped, not run late. Assignments and answers are the exception: they aren't due at a set time, so open Assignments, results that arrived meanwhile and the user's answers to what the Bot asked wake it on resume. It is not a Routine's own pause, which holds only that Routine, nor a Ban, which the Host puts on a user.
+The user holding one Bot still until they resume it: its Turn and Helpers stop, nothing wakes it, and what comes due meanwhile (a Routine run, a Check-in, a webhook call) is skipped, not run late. Assignments and answers are the exception: they aren't due at a set time, so open Assignments, results that arrived meanwhile and the user's answers to what the Bot asked wake it on resume. It is not a Routine's own pause, which holds only that Routine, nor a Ban, which an Admin puts on a user.
 _Avoid_: Suspend, sleep, disable
 
 **Bot delete**:
@@ -219,7 +219,7 @@ A user's standing instruction, in their own words, for one kind of action their 
 _Avoid_: Policy, permission rule, allowlist
 
 **Never-allowed action**:
-A kind of action a Bot never takes, such as moving money between accounts or changing a password: Auto-review blocks it with no Approval offered, and the Bot tells the user to do it themselves. No Custom Rule or Approval changes that. The Bot SDK sets the list, and a Host can add to it but not take away; the user can't change it.
+A kind of action a Bot never takes, such as moving money between accounts or changing a password: Auto-review blocks it with no Approval offered, and the Bot tells the user to do it themselves. No Custom Rule or Approval changes that. Luna sets the list, and an Operator can add to it but not take away; the user can't change it.
 _Avoid_: Forbidden action, blocked action, hard limit
 
 **Secret**:
@@ -247,7 +247,7 @@ The hours, set by the user for all their Bots, when a Message from a Turn they d
 _Avoid_: Do not disturb, mute
 
 **Rich control**:
-A purpose-built control in a Bot's Message, such as a choice, files, a password entry or an Approval, that the Host draws with its own components and that each Channel shows in the simplest form it can. The user's answer to a choice wakes the Bot like any Trigger.
+A purpose-built control in a Bot's Message, such as a choice, files, a password entry or an Approval, that each client draws with its own components and that each Channel shows in the simplest form it can. The user's answer to a choice wakes the Bot like any Trigger.
 _Avoid_: Widget, card, generative UI, component
 
 **Summary**:

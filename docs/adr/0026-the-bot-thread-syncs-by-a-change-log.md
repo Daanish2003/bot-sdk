@@ -1,5 +1,5 @@
 ---
-Status: accepted, amended by ADR 0027 (the owner's email attachments are kept as Attachments)
+Status: accepted, amended by ADR 0027 (the owner's email attachments are kept as Attachments); also amended by ADR 0043 (the cursor event table replaces the change log)
 ---
 
 # The Bot thread syncs by a per-Conversation change log; pub/sub carries only data-less hints

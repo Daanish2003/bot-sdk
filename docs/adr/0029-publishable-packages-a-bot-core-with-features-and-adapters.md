@@ -1,5 +1,5 @@
 ---
-Status: accepted
+Status: superseded by ADR 0041
 ---
 
 # The Bot SDK is published packages: a headless Bot core, features, and adapters
