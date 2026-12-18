@@ -1,5 +1,5 @@
 ---
-Status: accepted
+Status: accepted, amended by ADR 0041 (there is no embedding Host; outbound webhooks become a plain product feature)
 ---
 
 # Outbound webhooks are a Host recipe on the event hooks, not an SDK feature

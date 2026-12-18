@@ -1,5 +1,5 @@
 ---
-Status: accepted, amended below (a rule can belong to one Bot)
+Status: accepted, amended below (a rule can belong to one Bot); amended by ADR 0043 (Custom Rules dropped for approval modes)
 ---
 
 # Custom Rules are plain language, read by Auto-review

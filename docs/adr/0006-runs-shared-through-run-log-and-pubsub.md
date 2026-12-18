@@ -1,5 +1,5 @@
 ---
-Status: accepted, amended by ADR 0026 for Bot Conversations (the Bot thread syncs by a change log, and PubSub carries only data-less hints there), and by ADR 0027 (RunStreams goes with the assistant)
+Status: accepted, amended by ADR 0026 for Bot Conversations (the Bot thread syncs by a change log, and PubSub carries only data-less hints there), and by ADR 0027 (RunStreams goes with the assistant); also amended by ADR 0040 (Postgres is the only bus; the run log and pub/sub move to the run and event tables)
 ---
 
 # Runs are shared across processes through a run log and pub/sub

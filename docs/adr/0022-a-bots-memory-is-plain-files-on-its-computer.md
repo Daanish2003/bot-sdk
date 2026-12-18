@@ -1,5 +1,5 @@
 ---
-Status: accepted
+Status: accepted; amended by ADR 0043 (memory becomes Postgres rows; skills become a database library)
 ---
 
 # A Bot's memory is plain files on its Computer

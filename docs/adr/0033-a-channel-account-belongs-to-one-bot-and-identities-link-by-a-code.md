@@ -1,5 +1,5 @@
 ---
-Status: accepted
+Status: accepted; amended by ADR 0043 (a shared operator-owned platform app becomes the default)
 ---
 
 # A Channel account belongs to one Bot, its credentials come from the owner, and identities link by a code

@@ -1,5 +1,5 @@
 ---
-Status: accepted
+Status: accepted, amended by ADR 0041 (the hooks stay as internal boundaries, not a public interface)
 ---
 
 # Features join Bot setup through hooks the core calls
